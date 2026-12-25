@@ -10,7 +10,7 @@ Ao abrir, o app consulta `https://www.pt2vhf.com/update.php?product=meshmapper` 
 
 ## Rádios conhecidos
 
-O app guarda os rádios que já conectaram. Ao abrir, começa a mapear com o último usado; se ele não aparecer em 10 segundos, usa o próximo que estiver por perto. Um rádio escolhido pela primeira vez é tentado sozinho. O botão Voltar pergunta antes de sair, e sair encerra o mapeamento.
+O app guarda os rádios que já conectaram. Ao abrir, começa a mapear com o último usado; se ele não aparecer em 10 segundos, usa o próximo que estiver por perto. Um rádio escolhido pela primeira vez é tentado sozinho. A engrenagem sobre o mapa abre as Configurações, onde dá para trocar de rádio, mesmo durante o mapeamento, e esquecer os que não usa mais. O botão Voltar pergunta antes de sair, e sair encerra o mapeamento.
 
 ## Uso junto com o app oficial
 
@@ -18,7 +18,7 @@ O app oficial não repassa os pacotes a outros apps, e um pacote lido por um app
 
 - Na primeira vez com cada rádio, com o app oficial desconectado, ele lê o número do nó e o preset LoRa e liga `security.debug_log_api_enabled`. O rádio reinicia uma vez.
 - Depois disso, nunca lê `fromradio` nem escreve em `toradio`, então os dois podem ficar conectados.
-- Quando o preset LoRa muda com o app conectado, ele percebe pelo registro. Se mudar com o app fechado, escolha o rádio de novo em "Trocar rádio", com o app oficial desconectado.
+- Quando o preset LoRa muda com o app conectado, ele percebe pelo registro. Se mudar com o app fechado, escolha o rádio de novo em "Procurar outro rádio", nas Configurações, com o app oficial desconectado.
 - Se o rádio recusar a opção ou passar 2 minutos sem mandar o registro (firmware compilado com `DEBUG_MUTE`, por exemplo), o app lê os pacotes direto e precisa do rádio só para ele.
 
 ## O que conta como cobertura

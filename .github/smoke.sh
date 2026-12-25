@@ -29,13 +29,13 @@ X
     sleep 25
 }
 
-# Taps the centre of the text $1, from its bounds="[x1,y1][x2,y2]".
+# Taps the centre of what is called $1, from its bounds="[x1,y1][x2,y2]".
 tap() {
     adb shell uiautomator dump /sdcard/ui.xml && adb pull /sdcard/ui.xml smoke/ui.xml
     xy=$(python3 - "$1" <<'P'
 import re, sys, xml.etree.ElementTree as e
 nodes = list(e.parse('smoke/ui.xml').iter('node'))
-n = next((n for n in nodes if n.get('text') == sys.argv[1]), None)
+n = next((n for n in nodes if sys.argv[1] in (n.get('text'), n.get('content-desc'))), None)
 if n is None:
     sys.exit(f"{sys.argv[1]!r} is not on screen: " + ' | '.join(f"{n.get('package')}: {n.get('text')}" for n in nodes if n.get('text')))
 a, b, c, d = map(int, re.findall(r'\d+', n.get('bounds')))
@@ -67,6 +67,12 @@ check_recording again
 tap 'Configurações'
 adb exec-out screencap -p > smoke/settings.png
 tap 'Fechar'
+
+# Changing the radio while recording goes on with the other one.
+tap 'Configurações'
+tap 'Outro'
+check_recording switched
+adb shell cat /data/data/$app/shared_prefs/settings.xml | grep -q '<string name="radio">AA:BB:CC:DD:EE:00<'
 
 adb shell input keyevent BACK
 sleep 3

@@ -2,6 +2,7 @@ package com.pt2vhf.meshmapper
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.view.Gravity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -78,6 +79,8 @@ fun CoverageMap(geoJson: String?, locate: Boolean, hasFix: Boolean, modifier: Mo
     }
     LaunchedEffect(view) {
         view.getMapAsync { map ->
+            // The settings button is at the other corner.
+            map.uiSettings.compassGravity = Gravity.TOP or Gravity.START
             map.cameraPosition = CameraPosition.Builder().target(LatLng(-15.8, -47.9)).zoom(3.0).build()
             map.setStyle(STYLE) { style ->
                 addCoverage(style)

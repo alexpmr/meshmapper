@@ -43,8 +43,8 @@ class Settings(context: Context) {
                 ?: UUID.randomUUID().toString().also { prefs.edit { putString("install_id", it) } }
         }
 
-    fun setRadio(radio: Radio) {
-        prefs.edit { putString("radio", radio.address).putString("radio_name", radio.name) }
+    fun setRadio(radio: Radio?) {
+        prefs.edit { putString("radio", radio?.address).putString("radio_name", radio?.name) }
         _radio.value = radio
     }
 
@@ -74,14 +74,24 @@ class Settings(context: Context) {
         }
     }
 
+    /** Drops the radio at [address], and what was read from it. */
+    fun forgetRadio(address: String) {
+        saveKnown(_knownRadios.value.filter { it.address != address })
+        setLogSetup(address, null)
+        if (radio.value?.address == address) setRadio(_knownRadios.value.firstOrNull())
+    }
+
     /** Puts a radio that has just connected ahead of the others, and makes it the chosen one. */
     fun rememberRadio(radio: Radio) {
-        val known = listOf(radio) + _knownRadios.value.filter { it.address != radio.address }
+        saveKnown(listOf(radio) + _knownRadios.value.filter { it.address != radio.address })
+        setRadio(radio)
+    }
+
+    private fun saveKnown(known: List<Radio>) {
         prefs.edit {
             putString("known_radios", known.joinToString("\n") { "${it.address} ${it.name.orEmpty().replace('\n', ' ')}" })
         }
         _knownRadios.value = known
-        setRadio(radio)
     }
 
     /** The chosen radio, then the others that have worked. One chosen for the first time is tried alone. */

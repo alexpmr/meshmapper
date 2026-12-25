@@ -42,6 +42,21 @@ class SettingsTest {
     }
 
     @Test
+    fun `a forgotten radio is not tried again`() {
+        settings.rememberRadio(car)
+        settings.rememberRadio(home)
+        settings.setLogSetup(home.address, LogSetup(2, LoraSettings(11, "LONG_FAST")))
+        settings.forgetRadio(home.address)
+        assertEquals(car, settings.radio.value)
+        assertNull(settings.logSetup(home.address))
+        assertEquals(listOf(car), Settings(app).radiosToTry())
+
+        settings.forgetRadio(car.address)
+        assertNull(Settings(app).radio.value)
+        assertEquals(emptyList<Radio>(), Settings(app).radiosToTry())
+    }
+
+    @Test
     fun `each radio keeps its own log setup`() {
         settings.setLogSetup(car.address, LogSetup(1, LoraSettings(9, "MEDIUM_FAST")))
         settings.setLogSetup(home.address, LogSetup(2, LoraSettings(11, "LONG_FAST")))

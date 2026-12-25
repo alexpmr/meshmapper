@@ -36,6 +36,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -90,18 +91,21 @@ class RecorderService : Service() {
             notification(),
             ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION,
         )
-        if (job == null) {
+        // Started again while recording, it moves to the radio chosen since.
+        val previous = job
+        _state.value = RecorderState(Phase.CONNECTING)
+        job = scope.launch {
+            previous?.cancelAndJoin()
+            listening = null
             _state.value = RecorderState(Phase.CONNECTING)
-            job = scope.launch {
-                try {
-                    record(radios)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Log.w("Recorder", "Recording ended", e)
-                    _state.value = RecorderState(Phase.FAILED)
-                    stopSelf()
-                }
+            try {
+                record(radios)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("Recorder", "Recording ended", e)
+                _state.value = RecorderState(Phase.FAILED)
+                stopSelf(startId)
             }
         }
         return START_NOT_STICKY

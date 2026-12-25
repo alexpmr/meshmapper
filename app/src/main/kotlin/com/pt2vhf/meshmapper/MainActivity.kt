@@ -30,15 +30,22 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -57,6 +64,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -140,6 +148,7 @@ private fun MainScreen(app: MapperApp, setShare: (Boolean) -> Unit, quit: () -> 
     val context = LocalContext.current
     val recorder by RecorderService.state.collectAsStateWithLifecycle()
     val radio by app.settings.radio.collectAsStateWithLifecycle()
+    val knownRadios by app.settings.knownRadios.collectAsStateWithLifecycle()
     val share by app.settings.share.collectAsStateWithLifecycle()
     val accepted by app.settings.accepted.collectAsStateWithLifecycle()
     val coverage by remember { coverage(app.store) }.collectAsStateWithLifecycle(Coverage())
@@ -190,7 +199,16 @@ private fun MainScreen(app: MapperApp, setShare: (Boolean) -> Unit, quit: () -> 
     BackHandler { quitting = true }
 
     Column(Modifier.fillMaxSize()) {
-        CoverageMap(coverage.geoJson, located, recorder.hasFix, Modifier.weight(1f).fillMaxWidth())
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            CoverageMap(coverage.geoJson, located, recorder.hasFix, Modifier.fillMaxSize())
+            FilledIconButton(
+                onClick = { configuring = true },
+                modifier = Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(12.dp).size(48.dp),
+                colors = IconButtonDefaults.filledIconButtonColors(MaterialTheme.colorScheme.surface, Color.White),
+            ) {
+                Icon(painterResource(R.drawable.ic_settings), stringResource(R.string.settings))
+            }
+        }
         Column(
             Modifier.navigationBarsPadding().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -199,22 +217,14 @@ private fun MainScreen(app: MapperApp, setShare: (Boolean) -> Unit, quit: () -> 
             Text(statusText(recorder), style = MaterialTheme.typography.titleMedium)
             Text(stringResource(R.string.counts, coverage.counts.total, coverage.counts.queued))
             if (recorder.phase == Phase.CONNECTED || recorder.last != null) Text(lastText(recorder.last))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                when {
-                    recorder.running -> Button(onClick = { RecorderService.stop(context) }) {
-                        Text(stringResource(R.string.stop))
-                    }
-
-                    radio == null -> Button(onClick = { request(Next.RADIOS) }) {
-                        Text(stringResource(R.string.choose_radio))
-                    }
-
-                    else -> {
-                        Button(onClick = { request(Next.RECORD) }) { Text(stringResource(R.string.start)) }
-                        TextButton(onClick = { request(Next.RADIOS) }) { Text(stringResource(R.string.change_radio)) }
-                    }
+            when {
+                recorder.running -> Button(onClick = { RecorderService.stop(context) }) {
+                    Text(stringResource(R.string.stop))
                 }
-                TextButton(onClick = { configuring = true }) { Text(stringResource(R.string.settings)) }
+
+                radio == null -> Button(onClick = { request(Next.RADIOS) }) { Text(stringResource(R.string.choose_radio)) }
+
+                else -> Button(onClick = { request(Next.RECORD) }) { Text(stringResource(R.string.start)) }
             }
             Text(radio?.let { it.name ?: it.address }.orEmpty(), style = MaterialTheme.typography.bodySmall)
             Version()
@@ -260,8 +270,27 @@ private fun MainScreen(app: MapperApp, setShare: (Boolean) -> Unit, quit: () -> 
     }
     if (configuring) {
         SettingsDialog(
-            share,
-            setShare,
+            // One chosen for the first time is not among the known ones until it connects.
+            radios = (knownRadios + listOfNotNull(radio)).distinctBy { it.address }.sortedBy { it.name ?: it.address },
+            chosen = radio,
+            canForget = {
+                // Until one connects, the recording may still try any of them.
+                !recorder.running || recorder.phase == Phase.CONNECTED && it != radio
+            },
+            onUse = {
+                configuring = false
+                if (!recorder.running || it != radio) {
+                    app.settings.setRadio(it)
+                    request(Next.RECORD)
+                }
+            },
+            onForget = { app.settings.forgetRadio(it.address) },
+            onSearch = {
+                configuring = false
+                request(Next.RADIOS)
+            },
+            share = share,
+            setShare = setShare,
             onDismiss = { configuring = false },
         )
     }
@@ -385,6 +414,12 @@ private fun NoticeDialog(
 
 @Composable
 private fun SettingsDialog(
+    radios: List<Radio>,
+    chosen: Radio?,
+    canForget: (Radio) -> Boolean,
+    onUse: (Radio) -> Unit,
+    onForget: (Radio) -> Unit,
+    onSearch: () -> Unit,
     share: Boolean,
     setShare: (Boolean) -> Unit,
     onDismiss: () -> Unit,
@@ -395,6 +430,30 @@ private fun SettingsDialog(
         title = { Text(stringResource(R.string.settings)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Section(R.string.radios)
+                if (radios.isEmpty()) Text(stringResource(R.string.no_radios))
+                for (radio in radios) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        val picked = radio.address == chosen?.address
+                        Row(
+                            Modifier.weight(1f).selectable(picked, role = Role.RadioButton) { onUse(radio) }.padding(vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = picked, onClick = null)
+                            Column {
+                                Text(radio.name ?: stringResource(R.string.unnamed_radio))
+                                Text(radio.address, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                        TextButton(onClick = { onForget(radio) }, enabled = canForget(radio)) {
+                            Text(stringResource(R.string.forget))
+                        }
+                    }
+                }
+                TextButton(onClick = onSearch) { Text(stringResource(R.string.search_radio)) }
+                HorizontalDivider()
+                Section(R.string.public_map)
                 Row(
                     Modifier.fillMaxWidth().toggleable(share, role = Role.Switch, onValueChange = setShare).padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -409,6 +468,13 @@ private fun SettingsDialog(
         confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) } },
     )
 }
+
+@Composable
+private fun Section(@StringRes title: Int) = Text(
+    stringResource(title),
+    color = MaterialTheme.colorScheme.primary,
+    style = MaterialTheme.typography.titleSmall,
+)
 
 @Composable
 private fun RadioDialog(onPick: (Radio) -> Unit, onDismiss: () -> Unit) {

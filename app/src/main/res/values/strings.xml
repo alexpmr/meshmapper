@@ -5,7 +5,10 @@
     <string name="start">Começar a mapear</string>
     <string name="stop">Parar</string>
     <string name="choose_radio">Escolher rádio</string>
-    <string name="change_radio">Trocar rádio</string>
+    <string name="radios">Rádios</string>
+    <string name="no_radios">Nenhum rádio salvo ainda.</string>
+    <string name="forget">Esquecer</string>
+    <string name="search_radio">Procurar outro rádio</string>
     <string name="cancel">Cancelar</string>
     <string name="scanning">Procurando rádios Meshtastic por perto…</string>
     <string name="scan_hint">Na primeira conexão, desconecte o rádio no app oficial do Meshtastic. O Android pode pedir o PIN do rádio.</string>
@@ -54,6 +57,7 @@
     <string name="update_open">Abrir o Google Play</string>
     <string name="privacy">Política de privacidade</string>
     <string name="share_off">Desligado, os pontos ficam só neste celular, e o que ainda estava na fila não é enviado.</string>
+    <string name="public_map">Mapa público</string>
     <string name="share">Enviar para o mapa público</string>
 
 
