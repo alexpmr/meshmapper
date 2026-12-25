@@ -51,14 +51,6 @@ jobs:
           arch: x86_64
           profile: pixel_7
           script: sh .github/smoke.sh
-      - name: Show the screens (temporary)
-        if: always()
-        run: |
-          grep -A12 ' Site \|Site  *:' smoke/logcat.txt | head -80 || true
-          curl -sS -i 'https://www.pt2vhf.com/meshmapper_data.php' | head -40
-          for n in map framed near signal stats; do
-            if [ -f smoke/$n.png ]; then echo "IMG $n"; base64 -w 4000 smoke/$n.png; echo "END $n"; fi
-          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
