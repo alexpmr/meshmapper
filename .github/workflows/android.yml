@@ -54,7 +54,7 @@ jobs:
       - name: Print the screens
         if: always()
         run: |
-          for n in signal history picked settings offline options dark radios; do
+          for n in framed picked active private offline options dark radios; do
             [ -f smoke/$n.png ] || continue
             echo "IMG $n"; base64 -w 4000 smoke/$n.png; echo "END $n"
           done

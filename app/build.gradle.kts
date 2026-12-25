@@ -19,8 +19,8 @@ android {
         applicationId = "com.pt2vhf.meshmapper"
         minSdk = 26
         targetSdk = 37
-        versionCode = 12
-        versionName = "0.9.0"
+        versionCode = 13
+        versionName = "0.10.0"
         // The day this version was built, shown next to its number.
         val builtOn = LocalDate.now(ZoneId.of("America/Sao_Paulo")).format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))
         buildConfigField("String", "BUILT_ON", "\"$builtOn\"")
@@ -69,6 +69,9 @@ dependencies {
     implementation(project(":core"))
     implementation(libs.meshtastic.core)
     implementation(libs.meshtastic.ble)
+    // The serial port library for computers comes with it, and Android uses the other one.
+    implementation(libs.meshtastic.serial) { exclude(group = "com.fazecast") }
+    implementation(project(":usbserial"))
     implementation(libs.coroutines.android)
     implementation(libs.compose.ui)
     implementation(libs.compose.foundation)

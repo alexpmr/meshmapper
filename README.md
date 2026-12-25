@@ -1,6 +1,6 @@
 # PT2VHF Mesh Mapper
 
-App Android que mapeia a cobertura de redes Meshtastic® de forma passiva. O celular fica conectado por Bluetooth a um rádio Meshtastic, e cada pacote que o rádio ouve por LoRa vira um ponto no mapa, no lugar onde o celular estava. O app não envia nada para a rede.
+App Android que mapeia a cobertura de redes Meshtastic®. O celular fica conectado por Bluetooth ou cabo USB a um rádio Meshtastic, e cada pacote que o rádio ouve por LoRa vira um ponto no mapa, no lugar onde o celular estava. Por padrão o app só escuta; o modo ativo, opcional e desligado de fábrica, também faz o rádio transmitir sinais curtos de teste.
 
 No primeiro uso, o app explica o que coleta e pede o aceite. Depois, a menos que você desligue o envio em Configurações, as medições vão para o mapa público em [pt2vhf.com/meshmapper](https://www.pt2vhf.com/meshmapper): local, hora, RSSI, SNR, preset, saltos, lugares onde nada foi ouvido e um código aleatório da instalação. Mensagens e identificação dos rádios não são enviadas.
 
@@ -47,9 +47,27 @@ O app guarda os rádios que já conectaram. Ao abrir, começa a mapear com o úl
 O app oficial não repassa os pacotes a outros apps, e um pacote lido por um app não chega ao outro. Por isso, o app escuta só o registro de depuração do rádio, que vai para todos os apps conectados e traz RSSI e SNR de cada pacote ouvido.
 
 - Na primeira vez com cada rádio, com o app oficial desconectado, ele lê o número do nó e o preset LoRa e liga `security.debug_log_api_enabled`. O rádio reinicia uma vez.
-- Depois disso, nunca lê `fromradio` nem escreve em `toradio`, então os dois podem ficar conectados.
+- Depois disso, nunca lê `fromradio`, então os dois podem ficar conectados. Só escreve em `toradio` no modo ativo, para mandar o sinal de teste.
 - Quando o preset LoRa muda com o app conectado, ele percebe pelo registro. Se mudar com o app fechado, escolha o rádio de novo em "Procurar outro rádio", nas Configurações, com o app oficial desconectado.
 - Se o rádio recusar a opção ou passar 2 minutos sem mandar o registro (firmware compilado com `DEBUG_MUTE`, por exemplo), o app lê os pacotes direto e precisa do rádio só para ele.
+
+## Modo ativo
+
+Desligado de fábrica, com aviso próprio ao ligar. O rádio transmite uma telemetria vazia (`TELEMETRY_APP`, só com a hora) para todos, no canal principal, com `hop_limit` 1. Quem a ouve a repete uma vez, e ouvir essa repetição prova que o rádio foi ouvido ali: o mapa marca o lugar com um ponto branco. A falta de repetição não prova nada, por isso não marca nada.
+
+- Um traceroute para todos com `hop_limit` 0 não seria repetido, mas cada vizinho responderia, e até o firmware 2.7 as respostas saem com o limite de saltos padrão e correm pela rede.
+- No máximo um sinal por minuto, e 100 vezes o tempo que o rádio levou para transmitir o anterior, para ficar abaixo de 1% do tempo nos presets lentos.
+- Só depois de andar 100 m, em quadrados de cerca de 220 m sem resposta anterior e ainda não tentados neste mapeamento.
+- Espera quando o canal esteve ocupado em 25% ou mais do último minuto, somando os tempos que o rádio escreve no registro. Os limites do próprio firmware continuam valendo.
+- Precisa do registro do rádio. Ser ouvido ou não fica só no celular; a repetição em si é uma recepção como as outras e vai ao mapa público como sinal repetido.
+
+## Áreas privadas
+
+Círculos criados em Configurações, no centro do mapa. Dentro deles o app não grava recepções, silêncios nem trajeto, não envia e não transmite. O lugar das áreas fica só no celular.
+
+## Cabo USB
+
+Com um adaptador OTG, o rádio aparece na lista e o Android pede autorização. O cabo leva o registro e os pacotes; o registro é usado quando existe. O acesso às portas seriais vem da [usb-serial-for-android](https://github.com/mik3y/usb-serial-for-android) 3.12.0 (MIT), copiada sem mudanças em `usbserial`, porque ela só é publicada no JitPack.
 
 ## O que conta como cobertura
 
@@ -58,7 +76,7 @@ O app oficial não repassa os pacotes a outros apps, e um pacote lido por um app
 - Cada leitura leva o preset LoRa do rádio, para o mapa não misturar redes que não se ouvem, e quantas vezes o pacote foi repetido, quando dá para saber.
 - "Nada ouvido" aparece onde o celular ficou 10 minutos, num raio de 75 m, com rádio conectado e GPS bom, sem o rádio receber nenhum pacote. Como os nós transmitem pouco, isso sugere falta de cobertura, mas não prova.
 - Posição de GPS com até 15 segundos e precisão de 50 m ou melhor.
-- Cada círculo fica centrado onde o pacote foi ouvido, um para cada trecho de cerca de 55 m. O tamanho dele não indica o alcance do rádio. A cor mostra a melhor folga do SNR sobre o mínimo que o rádio decodifica com o preset em uso: vermelho abaixo de 5 dB, amarelo de 5 a 12 dB, verde a partir de 12 dB.
+- Cada círculo fica centrado onde o pacote foi ouvido, um para cada trecho de cerca de 55 m. O tamanho dele não indica o alcance do rádio. A cor mostra a melhor folga do SNR sobre o mínimo que o rádio decodifica com o preset em uso: vermelho abaixo de 5 dB, amarelo de 5 a 12 dB, verde a partir de 12 dB. "Cores para daltônicos", em Configurações, troca verde, amarelo e vermelho por azul, amarelo-escuro e roxo-avermelhado.
 
 ## Compilar
 
@@ -70,6 +88,7 @@ JDK 17 ou mais novo e Android SDK:
 Para instalar sem o Google Play, `./gradlew :app:assembleRelease -PsplitApks` gera um APK pequeno para cada tipo de processador.
 
 - `core`: regras de cobertura, grade do mapa e formato de envio, sem Android.
+- `usbserial`: portas seriais por USB, de terceiros.
 - `app`: conexão com o rádio, GPS, banco local, envio e tela.
 
 Meshtastic® é marca registrada da Meshtastic LLC. Este app não é afiliado nem endossado pelo projeto Meshtastic.

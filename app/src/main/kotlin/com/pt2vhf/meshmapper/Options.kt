@@ -7,7 +7,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -16,6 +19,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -31,6 +37,10 @@ import java.time.format.DateTimeFormatter
 /** The settings about the map and about what happens while recording. */
 @Composable
 fun Options(app: MapperApp, camera: MapCamera) = Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    ActiveOption(app)
+    HorizontalDivider()
+    PrivateAreas(app, camera)
+    HorizontalDivider()
     val dark by app.settings.darkMap.on.collectAsStateWithLifecycle()
     val view by camera.view.collectAsStateWithLifecycle()
     val offline by app.offlineMaps.state.collectAsStateWithLifecycle()
@@ -38,6 +48,8 @@ fun Options(app: MapperApp, camera: MapCamera) = Column(verticalArrangement = Ar
 
     Section(R.string.map)
     SwitchRow(R.string.dark_map, dark, app.settings.darkMap::set)
+    val colorBlind by app.settings.colorBlind.on.collectAsStateWithLifecycle()
+    SwitchRow(R.string.color_blind, colorBlind, app.settings.colorBlind::set)
     Text(stringResource(R.string.offline_text), style = MaterialTheme.typography.bodySmall)
     OfflineText(offline)
     if (offline.busy) {
@@ -61,6 +73,29 @@ fun Options(app: MapperApp, camera: MapCamera) = Column(verticalArrangement = Ar
         SwitchRow(label, on, option::set)
     }
     Text(stringResource(R.string.sound_text), style = MaterialTheme.typography.bodySmall)
+}
+
+/** Turns on only after the person accepts that the radio will transmit. */
+@Composable
+private fun ActiveOption(app: MapperApp) {
+    val on by app.settings.active.on.collectAsStateWithLifecycle()
+    var asking by rememberSaveable { mutableStateOf(false) }
+    Section(R.string.active_mode)
+    SwitchRow(R.string.active_switch, on) { if (it) asking = true else app.settings.active.set(false) }
+    Text(stringResource(R.string.active_text), style = MaterialTheme.typography.bodySmall)
+    if (!asking) return
+    AlertDialog(
+        onDismissRequest = { asking = false },
+        title = { Text(stringResource(R.string.active_notice_title)) },
+        text = { Text(stringResource(R.string.active_notice_text), Modifier.verticalScroll(rememberScrollState())) },
+        confirmButton = {
+            TextButton(onClick = {
+                asking = false
+                app.settings.active.set(true)
+            }) { Text(stringResource(R.string.active_accept)) }
+        },
+        dismissButton = { TextButton(onClick = { asking = false }) { Text(stringResource(R.string.not_now)) } },
+    )
 }
 
 @Composable

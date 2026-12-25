@@ -59,6 +59,16 @@ scroll() {
     sleep 2
 }
 
+# Taps what is called $1 in a dialog, scrolling down to it.
+reach() {
+    for _ in 1 2 3 4 5 6 7 8; do
+        adb shell uiautomator dump /sdcard/ui.xml && adb pull /sdcard/ui.xml smoke/ui.xml
+        if grep -qF "\"$1\"" smoke/ui.xml; then break; fi
+        scroll
+    done
+    tap "$1"
+}
+
 screen_has() {
     adb shell uiautomator dump /sdcard/ui.xml && adb pull /sdcard/ui.xml smoke/ui.xml
     grep -q "$1" smoke/ui.xml || { echo "$1 is not on screen"; grep -o 'text="[^"]*"' smoke/ui.xml; exit 1; }
@@ -86,9 +96,9 @@ db=/data/data/$app/databases
 now=$(date +%s)000
 since=$((now - 4 * 3600000))
 cat > seed.sql <<X
-INSERT INTO sample (time, lat, lon, acc, rssi, snr, margin, hops, preset, queued) VALUES
-($since, -15.55, -48.15, 5, -90, 8, 25, 0, 'LONG_FAST', 0), ($((since + 7200000)), -15.80, -47.88, 5, -110, -5, 12, 0, 'LONG_FAST', 0),
-($now, -16.05, -47.65, 5, -120, -15, 2, 1, 'LONG_FAST', 0), ($now, -10.0, -40.0, 5, NULL, NULL, NULL, NULL, 'LONG_FAST', 0);
+INSERT INTO sample (time, lat, lon, acc, rssi, snr, margin, hops, preset, queued, heard_back) VALUES
+($since, -15.55, -48.15, 5, -90, 8, 25, 0, 'LONG_FAST', 0, 0), ($((since + 7200000)), -15.80, -47.88, 5, -110, -5, 12, 0, 'LONG_FAST', 0, 1),
+($now, -16.05, -47.65, 5, -120, -15, 2, 1, 'LONG_FAST', 0, 0), ($now, -10.0, -40.0, 5, NULL, NULL, NULL, NULL, 'LONG_FAST', 0, 0);
 INSERT INTO passed VALUES (-3160, -9215), (-3161, -9215), (-3161, -9214);
 X
 adb push seed.sql /data/local/tmp/seed.sql
@@ -116,18 +126,27 @@ adb exec-out screencap -p > smoke/picked.png
 tap 'Minha posição'
 tap 'Configurações'
 adb exec-out screencap -p > smoke/settings.png
-tap 'Mapa escuro'
-scroll
-tap 'Baixar a região da tela'
+reach 'Testar se a rede me ouve'
+adb exec-out screencap -p > smoke/active.png
+tap 'Ligar'
+reach 'Criar no centro do mapa'
+tap 'Raio de 200 m'
+adb exec-out screencap -p > smoke/private.png
+tap 'Criar'
+screen_has 'Área 1, raio de 200 m'
+reach 'Cores para daltônicos'
+reach 'Mapa escuro'
+reach 'Baixar a região da tela'
 sleep 45
 adb exec-out screencap -p > smoke/offline.png
 screen_has '1 região baixada'
 scroll
-tap 'Manter a tela ligada'
-tap 'Som ao ouvir a rede'
+reach 'Manter a tela ligada'
+reach 'Som ao ouvir a rede'
 adb exec-out screencap -p > smoke/options.png
 tap 'Fechar'
 adb exec-out screencap -p > smoke/dark.png
+screen_has 'Área privada: nada é gravado aqui\|Procurando os rádios'
 adb shell dumpsys window | grep -q 'KEEP_SCREEN_ON'
 
 tap 'Configurações'

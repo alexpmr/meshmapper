@@ -2,6 +2,7 @@ package com.pt2vhf.meshmapper
 
 import androidx.test.core.app.ApplicationProvider
 import com.pt2vhf.meshmapper.core.LoraSettings
+import com.pt2vhf.meshmapper.core.PrivateArea
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -66,9 +67,18 @@ class SettingsTest {
     }
 
     @Test
+    fun `private areas stay until removed`() {
+        val areas = listOf(PrivateArea(-15.79, -47.88, 500), PrivateArea(1e-5, 0.0, 200))
+        settings.setPrivateAreas(areas)
+        assertEquals(areas, Settings(app).privateAreas.value)
+        settings.setPrivateAreas(emptyList())
+        assertEquals(emptyList<PrivateArea>(), Settings(app).privateAreas.value)
+    }
+
+    @Test
     fun `the options are off until turned on, and stay as they were left`() {
         assertEquals(false, settings.darkMap.on.value)
         settings.darkMap.set(true)
-        assertEquals(listOf(true, false, false, false), Settings(app).run { listOf(darkMap, screenOn, soundHeard, soundLost).map { it.on.value } })
+        assertEquals(listOf(true, false, false, false, false), Settings(app).run { listOf(darkMap, active, screenOn, soundHeard, soundLost).map { it.on.value } })
     }
 }

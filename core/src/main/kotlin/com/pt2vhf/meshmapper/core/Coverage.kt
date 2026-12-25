@@ -26,6 +26,8 @@ data class Signal(
     val marginDb: Float,
     /** How many times the packet was repeated before it was heard: 0 is straight from its sender, null unknown. */
     val hops: Int?,
+    /** The packet was this radio's own test signal, repeated by someone who heard it. */
+    val heardBack: Boolean = false,
 )
 
 // The radio queues packets while no phone is connected; an old one was heard somewhere else.
@@ -54,6 +56,13 @@ sealed interface Reading {
     data object NoPosition : Reading
 
     data object VaguePosition : Reading
+}
+
+/** Where this radio's own test signal came back: [echo] is a neighbour's transmission of it, so its signal counts too. */
+fun readingOfEcho(echo: MeshPacket, lora: LoraSettings, fix: Fix?, nowMillis: Long): Reading {
+    val reading = readingOf(echo, ownNode = echo.from.inv(), lora, fix, nowMillis)
+    if (reading !is Reading.Placed) return reading
+    return Reading.Placed(reading.sample.copy(signal = reading.sample.signal?.copy(hops = 1, heardBack = true)))
 }
 
 /** Where to put [packet] on the map, which takes a live LoRa reception and a good fix. */

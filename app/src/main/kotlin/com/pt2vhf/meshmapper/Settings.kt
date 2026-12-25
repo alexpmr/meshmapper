@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
 import com.pt2vhf.meshmapper.core.LoraSettings
+import com.pt2vhf.meshmapper.core.PrivateArea
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -52,6 +53,26 @@ class Settings(context: Context) {
     val screenOn = Option(prefs, "screen_on")
     val soundHeard = Option(prefs, "sound_heard")
     val soundLost = Option(prefs, "sound_lost")
+    val colorBlind = Option(prefs, "color_blind")
+
+    /** Whether the radio may transmit test signals. Turned on only after the person accepts what that does. */
+    val active = Option(prefs, "active_mode")
+
+    private val _privateAreas = MutableStateFlow(
+        // One per line: the latitude, the longitude and the radius in metres.
+        prefs.getString("private_areas", null).orEmpty().lines().filter { it.isNotEmpty() }.map { line ->
+            val (lat, lon, radius) = line.split(' ')
+            PrivateArea(lat.toDouble(), lon.toDouble(), radius.toInt())
+        },
+    )
+
+    /** Where nothing is recorded. They never leave the phone. */
+    val privateAreas: StateFlow<List<PrivateArea>> = _privateAreas.asStateFlow()
+
+    fun setPrivateAreas(areas: List<PrivateArea>) {
+        prefs.edit { putString("private_areas", areas.joinToString("\n") { "${it.lat} ${it.lon} ${it.radiusM}" }) }
+        _privateAreas.value = areas
+    }
 
     /** Random, and tied to nothing but this installation. */
     val installId: String

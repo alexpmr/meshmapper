@@ -7,6 +7,7 @@ import android.content.Context
 import android.util.Log
 import com.juul.kable.Peripheral
 import com.juul.kable.State
+import com.juul.kable.WriteType
 import com.juul.kable.toIdentifier
 import com.pt2vhf.meshmapper.core.LogPieces
 import com.pt2vhf.meshmapper.core.LoraSettings
@@ -19,7 +20,9 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.meshtastic.proto.ToRadio
 import org.meshtastic.sdk.AdminResult
+import org.meshtastic.sdk.ConfigBundle
 import org.meshtastic.sdk.InMemoryStorageProvider
 import org.meshtastic.sdk.RadioClient
 import org.meshtastic.sdk.setSecurityConfig
@@ -34,6 +37,9 @@ private val MAX_SILENCE = 2.minutes
 
 /** The radio stayed connected and sent no log at all: the setting is off, or its firmware was built without the log. */
 class SilentLogException : Exception()
+
+/** Hands a message to the radio, or throws when it cannot. */
+typealias Sender = suspend (ToRadio) -> Unit
 
 /** What the log alone does not say about a radio, read once while no other app was using it. */
 data class LogSetup(val ownNode: Int, val lora: LoraSettings)
@@ -58,24 +64,32 @@ suspend fun setUpLog(address: String): LogSetup? {
     try {
         client.connect()
         val config = client.configBundle.first { it != null }!!
-        if (config.configs.firstNotNullOfOrNull { it.security }?.debug_log_api_enabled != true) {
-            val result = client.admin.setSecurityConfig { newBuilder().debug_log_api_enabled(true).build() }
-            if (result !is AdminResult.Success) {
-                Log.w("RadioLog", "The radio did not accept the log setting: $result")
-                return null
-            }
-        }
+        if (!client.turnOnLog(config)) return null
         return LogSetup(config.myInfo.my_node_num, config.configs.firstNotNullOfOrNull { it.lora }.settings())
     } finally {
         withContext(NonCancellable) { client.disconnect() }
     }
 }
 
+/** False when the radio refuses. */
+suspend fun RadioClient.turnOnLog(config: ConfigBundle): Boolean {
+    if (config.configs.firstNotNullOfOrNull { it.security }?.debug_log_api_enabled == true) return true
+    val result = admin.setSecurityConfig { newBuilder().debug_log_api_enabled(true).build() }
+    if (result !is AdminResult.Success) Log.w("RadioLog", "The radio did not accept the log setting: $result")
+    return result is AdminResult.Success
+}
+
 /**
- * Gives [onLine] each line of the radio's log until cancelled, or null for a piece of one that is not whole, reconnecting as needed. It only subscribes to
- * notifications: reading or writing the packet characteristics would take messages away from the official app.
+ * Gives [onLine] each line of the radio's log until cancelled, or null for a piece of one that is not whole, reconnecting as
+ * needed. It never reads the packet characteristics, which would take messages away from the official app. While
+ * connected, [onSender] has what hands a message to the radio; otherwise null.
  */
-suspend fun followLog(address: String, onPhase: (Phase) -> Unit, onLine: suspend (String?) -> Unit) {
+suspend fun followLog(
+    address: String,
+    onPhase: (Phase) -> Unit,
+    onSender: (Sender?) -> Unit,
+    onLine: suspend (String?) -> Unit,
+) {
     var waiting = false
     // After the first try, Android waits for the radio to come back into range.
     val peripheral = Peripheral(address.toIdentifier()) { autoConnectIf { waiting } }
@@ -84,6 +98,7 @@ suspend fun followLog(address: String, onPhase: (Phase) -> Unit, onLine: suspend
             try {
                 peripheral.connect()
                 onPhase(Phase.CONNECTED)
+                onSender { peripheral.write(BleConstants.TORADIO, it.encode(), WriteType.WithResponse) }
                 peripheral.listen(onLine)
             } catch (e: SilentLogException) {
                 throw e
@@ -91,12 +106,14 @@ suspend fun followLog(address: String, onPhase: (Phase) -> Unit, onLine: suspend
                 currentCoroutineContext().ensureActive()
                 Log.i("RadioLog", "Lost the radio", e)
             }
+            onSender(null)
             waiting = true
             onPhase(Phase.RECONNECTING)
             peripheral.disconnect()
             delay(RETRY_DELAY)
         }
     } finally {
+        onSender(null)
         withContext(NonCancellable) { peripheral.disconnect() }
         peripheral.close()
     }

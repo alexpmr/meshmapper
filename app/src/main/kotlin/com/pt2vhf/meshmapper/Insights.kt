@@ -149,7 +149,7 @@ private val Noise.label
     }
 
 private val Noise.color
-    get() = when (this) {
+    @Composable get() = when (this) {
         Noise.QUIET -> Quality.STRONG.color
         Noise.MODERATE -> Quality.FAIR.color
         Noise.LOUD -> Quality.WEAK.color

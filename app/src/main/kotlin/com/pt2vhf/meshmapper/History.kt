@@ -34,6 +34,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pt2vhf.meshmapper.core.Sample
+import com.pt2vhf.meshmapper.core.Signal
 import com.pt2vhf.meshmapper.core.qualityOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -89,7 +90,7 @@ private fun Reception(sample: Sample, time: DateTimeFormatter, onClick: () -> Un
     ) {
         Box(Modifier.size(12.dp).background(qualityOf(signal.marginDb).color, CircleShape))
         Column {
-            Text(time.format(Instant.ofEpochMilli(sample.timeMillis)) + pathText(signal.hops))
+            Text(time.format(Instant.ofEpochMilli(sample.timeMillis)) + pathText(signal))
             Text(stringResource(R.string.history_signal, signal.rssi, signal.snr), style = MaterialTheme.typography.bodySmall)
         }
     }
@@ -97,9 +98,10 @@ private fun Reception(sample: Sample, time: DateTimeFormatter, onClick: () -> Un
 
 /** How the packet came, to go after something else; empty when it is not known. */
 @Composable
-fun pathText(hops: Int?): String = when (hops) {
-    null -> ""
-    0 -> stringResource(R.string.path_direct)
+fun pathText(signal: Signal): String = when {
+    signal.heardBack -> stringResource(R.string.path_heard_back)
+    signal.hops == null -> ""
+    signal.hops == 0 -> stringResource(R.string.path_direct)
     else -> stringResource(R.string.path_repeated)
 }
 

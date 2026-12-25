@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "pt2vhf-mapper"
-include(":core", ":app")
+include(":core", ":usbserial", ":app")

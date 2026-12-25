@@ -17,6 +17,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.location.LocationListenerCompat
 import androidx.core.location.LocationManagerCompat
 import androidx.core.location.LocationRequestCompat
+import com.pt2vhf.meshmapper.core.ActiveMode
 import com.pt2vhf.meshmapper.core.Battery
 import com.pt2vhf.meshmapper.core.CONNECT_SETTLE_MS
 import com.pt2vhf.meshmapper.core.CUSTOM_PRESET
@@ -29,9 +30,11 @@ import com.pt2vhf.meshmapper.core.SilenceWatch
 import com.pt2vhf.meshmapper.core.batteryIn
 import com.pt2vhf.meshmapper.core.presetSetIn
 import com.pt2vhf.meshmapper.core.readingOf
+import com.pt2vhf.meshmapper.core.readingOfEcho
 import com.pt2vhf.meshmapper.core.receptionIn
 import com.pt2vhf.meshmapper.core.settings
 import com.pt2vhf.meshmapper.core.stretchOf
+import com.pt2vhf.meshmapper.core.testSignal
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -43,22 +46,28 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import org.meshtastic.proto.FromRadio
 import org.meshtastic.proto.MeshPacket
 import org.meshtastic.sdk.ConnectionState
 import org.meshtastic.sdk.RadioClient
+import java.io.IOException
+import kotlin.random.Random
 
-enum class Phase { IDLE, SEARCHING, IN_USE, CONNECTING, CONNECTED, RECONNECTING, FAILED }
+enum class Phase { IDLE, SEARCHING, IN_USE, CABLE, CONNECTING, CONNECTED, RECONNECTING, FAILED }
 
 data class RecorderState(
     val phase: Phase = Phase.IDLE,
@@ -69,11 +78,21 @@ data class RecorderState(
     val accuracyM: Float? = null,
     /** The connected radio's; null until it tells. */
     val battery: Battery? = null,
+    /** The phone is in one of the places where the person wants nothing recorded. */
+    val isPrivate: Boolean = false,
+    /** Null while the active mode is off. */
+    val tests: Tests? = null,
 ) {
     val running get() = phase != Phase.IDLE && phase != Phase.FAILED
 }
 
-/** Keeps the radio connected and stores a reading for each packet it hears. It never sends anything to the mesh. */
+/** The test signals of this recording. [canSend] is false when the radio gives no log, where their repetition shows up. */
+data class Tests(val sent: Int = 0, val heardBack: Int = 0, val busy: Boolean = false, val canSend: Boolean = true)
+
+/**
+ * Keeps the radio connected and stores a reading for each packet it hears. Only in the active mode, which the person has
+ * to turn on, does it make the radio transmit.
+ */
 class RecorderService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var job: Job? = null
@@ -83,6 +102,13 @@ class RecorderService : Service() {
     /** The LoRa settings in use while the radio is known to be listening, for judging a silence; null otherwise. */
     @Volatile
     private var listening: Listening? = null
+
+    /** Set while the radio can take messages from this app and its log is being followed. */
+    @Volatile
+    private var sender: Sender? = null
+
+    @Volatile
+    private var active: ActiveMode? = null
 
     private class Listening(val lora: LoraSettings, val until: Long)
 
@@ -129,9 +155,22 @@ class RecorderService : Service() {
 
     private suspend fun record(radios: List<Radio>): Unit = coroutineScope {
         val fix = MutableStateFlow<Fix?>(null)
+        val settings = (application as MapperApp).settings
+        launch {
+            settings.active.on.collect { on ->
+                active = if (on) ActiveMode(withContext(Dispatchers.IO) { (application as MapperApp).store.heardBackPlaces() }) else null
+                _state.update { it.copy(tests = if (on) Tests() else null) }
+            }
+        }
         launch {
             var passing: Cell? = null
             fixes().collect { new ->
+                val isPrivate = settings.privateAreas.value.any { it.has(new.lat, new.lon) }
+                _state.update { it.copy(isPrivate = isPrivate) }
+                if (isPrivate) {
+                    fix.value = null
+                    return@collect
+                }
                 fix.value = new
                 _state.update { it.copy(hasFix = new.isPrecise, accuracyM = new.accuracyM) }
                 val lora = listening?.takeIf { SystemClock.elapsedRealtime() < it.until }?.lora
@@ -143,9 +182,9 @@ class RecorderService : Service() {
                 if (silence.onFix(new, lora != null)) {
                     store(Sample(new.timeMillis, new.lat, new.lon, new.accuracyM, lora?.preset, signal = null))
                 }
+                if (lora != null) test(new)
             }
         }
-        val settings = (application as MapperApp).settings
         var left = radios
         while (true) {
             if (left.size > 1) onPhase(Phase.SEARCHING)
@@ -183,6 +222,7 @@ class RecorderService : Service() {
      * the official app. A radio that gives no log is read packet by packet instead.
      */
     private suspend fun recordFrom(address: String, fix: StateFlow<Fix?>, onPhase: (Phase) -> Unit) {
+        if (isUsbAddress(address)) recordFromCable(address, fix, onPhase)
         val settings = (application as MapperApp).settings
         val setup = settings.logSetup(address) ?: run {
             waitUntilFree(address, onPhase)
@@ -195,17 +235,12 @@ class RecorderService : Service() {
                     if (phase != Phase.CONNECTED) listening = null
                     onPhase(phase)
                 }
-                followLog(address, onLogPhase) { line ->
-                    // Lines keep coming while the radio works, whether or not it hears anyone.
-                    listening = Listening(current.lora, SystemClock.elapsedRealtime() + MAX_LOG_GAP_MS)
-                    // A cut line may have been a reception.
-                    if (line == null) return@followLog silence.onReception()
-                    presetSetIn(line)?.takeIf { current.lora.preset != CUSTOM_PRESET && it != current.lora }?.let {
-                        current = current.copy(lora = it)
+                followLog(address, onLogPhase, { sender = it }) { line ->
+                    val lora = keep(line, current, fix.value)
+                    if (lora != current.lora) {
+                        current = current.copy(lora = lora)
                         settings.setLogSetup(address, current)
                     }
-                    batteryIn(line)?.let(::onBattery)
-                    receptionIn(line, System.currentTimeMillis())?.let { keep(it, current.ownNode, current.lora, fix.value) }
                 }
             } catch (e: SilentLogException) {
                 Log.i("Recorder", "The radio sends no log", e)
@@ -213,7 +248,71 @@ class RecorderService : Service() {
                 settings.setLogSetup(address, null)
             }
         }
-        recordFromPackets(address, fix, onPhase)
+        waitUntilFree(address, onPhase)
+        recordFromClient(radioClient(address), fix, onPhase)
+    }
+
+    /** Plugs in and out until cancelled. The cable carries both the log and the packets. */
+    private suspend fun recordFromCable(address: String, fix: StateFlow<Fix?>, onPhase: (Phase) -> Unit): Nothing {
+        while (true) {
+            val device = awaitUsb(address) { onPhase(Phase.CABLE) }
+            onPhase(Phase.CONNECTING)
+            try {
+                recordFromClient(usbClient(device), fix, onPhase, comesBack = false)
+            } catch (e: Exception) {
+                currentCoroutineContext().ensureActive()
+                Log.i("Recorder", "Lost the cable", e)
+            }
+            listening = null
+            onPhase(Phase.RECONNECTING)
+            delay(3_000)
+        }
+    }
+
+    /** Handles a line of the log, null being a piece of one, and returns the LoRa settings in use after it. */
+    private suspend fun keep(line: String?, setup: LogSetup, fix: Fix?): LoraSettings {
+        val now = SystemClock.elapsedRealtime()
+        // Lines keep coming while the radio works, whether or not it hears anyone.
+        listening = Listening(setup.lora, now + MAX_LOG_GAP_MS)
+        if (line == null) {
+            // It may have been a reception.
+            silence.onReception()
+            return setup.lora
+        }
+        val lora = presetSetIn(line)?.takeIf { setup.lora.preset != CUSTOM_PRESET } ?: setup.lora
+        batteryIn(line)?.let(::onBattery)
+        active?.onLine(line, now)
+        val packet = receptionIn(line, System.currentTimeMillis()) ?: return lora
+        if (active?.isEcho(packet, setup.ownNode, now) == true) keepEcho(packet, lora, fix) else keep(packet, setup.ownNode, lora, fix)
+        return lora
+    }
+
+    private suspend fun keepEcho(packet: MeshPacket, lora: LoraSettings, fix: Fix?) {
+        silence.onReception()
+        val reading = readingOfEcho(packet, lora, fix, System.currentTimeMillis())
+        if (reading == Reading.FromInternet) return
+        if (active?.onEcho() == true) _state.update { it.copy(tests = it.tests?.run { copy(heardBack = heardBack + 1) }) }
+        keep(reading)
+    }
+
+    /** Makes the radio transmit a test signal at [fix], when it is time for one. */
+    private suspend fun test(fix: Fix) {
+        val active = active ?: return
+        val send = sender
+        val now = SystemClock.elapsedRealtime()
+        val busy = active.isBusy(now)
+        _state.update { it.copy(tests = it.tests?.copy(busy = busy, canSend = send != null)) }
+        if (send == null || !active.wants(fix, now)) return
+        val id = Random.nextInt(1, Int.MAX_VALUE)
+        // Taken as sent before it is, because the repetition may come first.
+        active.onSent(id, fix, now)
+        try {
+            withTimeout(SEND_TIMEOUT_MS) { send(testSignal(id, System.currentTimeMillis())) }
+            _state.update { it.copy(tests = it.tests?.run { copy(sent = sent + 1) }) }
+        } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
+            Log.w("Recorder", "The test signal did not reach the radio", e)
+        }
     }
 
     /** Asks the person to disconnect the official app only if it stays, as Android takes a moment to let go of a radio. */
@@ -225,19 +324,26 @@ class RecorderService : Service() {
         onPhase(Phase.CONNECTING)
     }
 
-    /** Needs the radio to itself: each packet goes to whichever app reads it first. */
-    private suspend fun recordFromPackets(
-        address: String,
+    /**
+     * Over Bluetooth this needs the radio to itself, because each packet goes to whichever app reads it first. When the
+     * radio also gives its log here, that is what counts, and the packets are left alone. Ends only by an exception, which
+     * a lost connection is too when [comesBack] says that this [client] does not make it again.
+     */
+    private suspend fun recordFromClient(
+        client: RadioClient,
         fix: StateFlow<Fix?>,
         onPhase: (Phase) -> Unit,
+        comesBack: Boolean = true,
     ): Unit = coroutineScope {
-        waitUntilFree(address, onPhase)
-        val client = radioClient(address)
+        var setup: LogSetup? = null
+        val loggedAt = MutableStateFlow<Long?>(null)
+        fun hasLog() = loggedAt.value?.let { SystemClock.elapsedRealtime() - it < MAX_LOG_GAP_MS } == true
         val connectedAt = MutableStateFlow<Long?>(null)
         launch {
             client.connection.collect { connection ->
                 // Reported here too when it comes after a good connection; ending the recording lets it be started again.
                 if (connection is ConnectionState.Failed) throw connection.cause
+                if (!comesBack && connection is ConnectionState.Disconnected && connectedAt.value != null) throw IOException("Disconnected")
                 connectedAt.value = if (connection is ConnectionState.Connected) SystemClock.elapsedRealtime() else null
                 phaseOf(connection)?.let(onPhase)
             }
@@ -245,17 +351,31 @@ class RecorderService : Service() {
         launch {
             while (true) {
                 delay(1_000)
+                if (hasLog()) continue
+                sender = null
                 val lora = client.configBundle.value?.configs?.firstNotNullOfOrNull { it.lora }
                 val settled = connectedAt.value?.let { SystemClock.elapsedRealtime() - it >= CONNECT_SETTLE_MS } == true
                 listening = if (settled) Listening(lora.settings(), SystemClock.elapsedRealtime() + 5_000) else null
             }
         }
         // The raw stream also carries packets on channels the radio cannot decrypt, and those are coverage too.
-        launch { client.fromRadio.collect { keep(it, client, connectedAt.value, fix.value) } }
+        launch { client.fromRadio.collect { if (!hasLog()) keep(it, client, connectedAt.value, fix.value) } }
+        launch {
+            client.deviceLogs.collect { record ->
+                val current = setup ?: return@collect
+                loggedAt.value = SystemClock.elapsedRealtime()
+                sender = { client.sendRaw(it) }
+                setup = current.copy(lora = keep(record.value.message, current, fix.value))
+            }
+        }
         try {
             client.connect()
+            val config = client.configBundle.first { it != null }!!
+            setup = LogSetup(config.myInfo.my_node_num, config.configs.firstNotNullOfOrNull { it.lora }.settings())
+            client.turnOnLog(config)
             awaitCancellation()
         } finally {
+            sender = null
             withContext(NonCancellable) { client.disconnect() }
         }
     }
@@ -274,7 +394,10 @@ class RecorderService : Service() {
     private suspend fun keep(packet: MeshPacket, ownNode: Int, lora: LoraSettings, fix: Fix?) {
         if ((packet.rx_rssi ?: 0) != 0) silence.onReception()
         val reading = readingOf(packet, ownNode, lora, fix, System.currentTimeMillis())
-        if (reading == Reading.NotHeard) return
+        if (reading != Reading.NotHeard) keep(reading)
+    }
+
+    private suspend fun keep(reading: Reading) {
         _state.update { it.copy(last = reading) }
         if (reading !is Reading.Placed) return
         if ((application as MapperApp).settings.soundHeard.on.value) sounds.heard()
@@ -331,6 +454,7 @@ class RecorderService : Service() {
     companion object {
         private const val CHANNEL = "recording"
         private const val MAX_LOG_GAP_MS = 120_000L
+        private const val SEND_TIMEOUT_MS = 10_000L
         private const val ACTION_STOP = "stop"
 
         private val _state = MutableStateFlow(RecorderState())

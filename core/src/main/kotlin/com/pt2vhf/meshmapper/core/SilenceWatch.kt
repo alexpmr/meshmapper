@@ -1,13 +1,8 @@
 package com.pt2vhf.meshmapper.core
 
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.hypot
-
 private const val SILENCE_MS = 10 * 60_000L
 private const val SAME_PLACE_M = 75.0
 private const val MAX_FIX_GAP_MS = 30_000L
-private const val M_PER_DEGREE = 111_320.0
 
 /**
  * Tells when the phone has stayed in one place for ten minutes while the radio listened and heard nothing. Nodes
@@ -42,7 +37,3 @@ class SilenceWatch {
         return true
     }
 }
-
-/** Good enough for the short distances here. */
-private fun distanceM(a: Fix, b: Fix) =
-    hypot((b.lat - a.lat) * M_PER_DEGREE, (b.lon - a.lon) * M_PER_DEGREE * cos(a.lat * PI / 180))

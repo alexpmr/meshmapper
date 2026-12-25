@@ -2,6 +2,7 @@ package com.pt2vhf.meshmapper
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Color
 import android.view.Gravity
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.safeDrawing
@@ -13,7 +14,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -23,6 +23,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.pt2vhf.meshmapper.core.Area
+import com.pt2vhf.meshmapper.core.PrivateArea
 import com.pt2vhf.meshmapper.core.Quality
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.maplibre.android.camera.CameraPosition
@@ -36,21 +37,26 @@ import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.FillLayer
+import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.Point
+import org.maplibre.geojson.Polygon
 
 private const val LIGHT_STYLE = "https://tiles.openfreemap.org/styles/liberty"
 private const val DARK_STYLE = "https://tiles.openfreemap.org/styles/dark"
 private const val COVERAGE = "coverage"
 private const val PUBLIC = "public"
 private const val PICKED = "picked"
+private const val PRIVATE = "private"
 private const val FOLLOW_ZOOM = 14.0
 private const val FAR_ZOOM = 10.0
 private const val FRAME_MAX_ZOOM = 16.0
 private const val PICKED_RADIUS_PX = 16f
+private const val HEARD_RADIUS_PX = 3.5f
 private const val FRAME_MARGIN = 0.0004
 
 // Half the spacing of the readings kept, so that neighbours touch. It does not stand for how far the signal reaches.
@@ -62,17 +68,10 @@ private const val PUBLIC_MIN_PX = 7f
 
 /** Apart from the qualities, and visible on both maps. */
 private const val PICKED_COLOR = 0xFF2563EB.toInt()
+private const val PRIVATE_COLOR = 0xFF7C3AED.toInt()
 
 /** Screen pixels to a metre at the equator, at zoom 22. */
 private const val PX_PER_M_AT_22 = 53.59f
-
-val Quality.color
-    get() = when (this) {
-        Quality.STRONG -> Color(0xFF15803D)
-        Quality.FAIR -> Color(0xFFF59E0B)
-        Quality.WEAK -> Color(0xFFDC2626)
-        Quality.SILENT -> Color(0xFF64748B)
-    }
 
 fun mapStyle(dark: Boolean) = if (dark) DARK_STYLE else LIGHT_STYLE
 
@@ -140,13 +139,14 @@ class MapCamera {
 }
 
 /**
- * The map with the coverage spots in [geoJson], everyone's under them, and the phone's position once [locate] allows it. It moves in close
+ * The map with the coverage spots in [geoJson], everyone's under them, [privateAreas], and the phone's position once [locate] allows it. It moves in close
  * when [hasFix] says the GPS has found the phone.
  */
 @Composable
 fun CoverageMap(
     camera: MapCamera,
     geoJson: String?,
+    privateAreas: List<PrivateArea>,
     dark: Boolean,
     locate: Boolean,
     hasFix: Boolean,
@@ -182,12 +182,13 @@ fun CoverageMap(
             ready = map
         }
     }
-    LaunchedEffect(ready, dark) {
+    val palette = LocalPalette.current
+    LaunchedEffect(ready, dark, palette) {
         val map = ready ?: return@LaunchedEffect
         // The style being replaced can no longer be drawn on.
         loaded = null
         map.setStyle(mapStyle(dark)) { style ->
-            addCoverage(style)
+            addCoverage(style, palette)
             loaded = map to style
         }
     }
@@ -211,6 +212,13 @@ fun CoverageMap(
         val places = camera.picked?.let { Feature.fromGeometry(Point.fromLngLat(it.longitude, it.latitude)) }
         style.getSourceAs<GeoJsonSource>(PICKED)?.setGeoJson(FeatureCollection.fromFeatures(listOfNotNull(places)))
     }
+    LaunchedEffect(loaded, privateAreas) {
+        val (_, style) = loaded ?: return@LaunchedEffect
+        val circles = privateAreas.map { area ->
+            Feature.fromGeometry(Polygon.fromLngLats(listOf(area.outline().map { (lat, lon) -> Point.fromLngLat(lon, lat) })))
+        }
+        style.getSourceAs<GeoJsonSource>(PRIVATE)?.setGeoJson(FeatureCollection.fromFeatures(circles))
+    }
     LaunchedEffect(loaded, locate) {
         val (map, style) = loaded ?: return@LaunchedEffect
         if (locate) follow(context, map, style)
@@ -223,12 +231,12 @@ fun CoverageMap(
     AndroidView(factory = { view }, modifier = modifier)
 }
 
-private fun addCoverage(style: Style) {
+private fun addCoverage(style: Style, palette: Palette) {
     val color = Expression.match(
         Expression.get("quality"),
-        Expression.color(Quality.WEAK.color.toArgb()),
+        Expression.color(palette.of(Quality.WEAK).toArgb()),
         *listOf(Quality.STRONG, Quality.FAIR, Quality.SILENT)
-            .map { Expression.stop(it.name, Expression.color(it.color.toArgb())) }
+            .map { Expression.stop(it.name, Expression.color(palette.of(it).toArgb())) }
             .toTypedArray(),
     )
     // Areas of about 110 m, larger when zoomed out so that there are never too many. They have no outline, which tells
@@ -263,6 +271,29 @@ private fun addCoverage(style: Style) {
             PropertyFactory.circleOpacity(0.45f),
             PropertyFactory.circleStrokeColor(color),
             PropertyFactory.circleStrokeWidth(2f),
+        ),
+    )
+    // Where this phone's radio was heard too.
+    style.addLayer(
+        CircleLayer("heard-spots", COVERAGE).withFilter(Expression.eq(Expression.get("heard"), Expression.literal(true))).withProperties(
+            PropertyFactory.circleColor(Color.WHITE),
+            PropertyFactory.circleRadius(HEARD_RADIUS_PX),
+            PropertyFactory.circleStrokeColor(Color.BLACK),
+            PropertyFactory.circleStrokeWidth(1.5f),
+        ),
+    )
+    style.addSource(GeoJsonSource(PRIVATE))
+    style.addLayer(
+        FillLayer("private-areas", PRIVATE).withProperties(
+            PropertyFactory.fillColor(PRIVATE_COLOR),
+            PropertyFactory.fillOpacity(0.25f),
+        ),
+    )
+    style.addLayer(
+        LineLayer("private-edges", PRIVATE).withProperties(
+            PropertyFactory.lineColor(PRIVATE_COLOR),
+            PropertyFactory.lineWidth(2f),
+            PropertyFactory.lineDasharray(arrayOf(2f, 2f)),
         ),
     )
     style.addSource(GeoJsonSource(PICKED))

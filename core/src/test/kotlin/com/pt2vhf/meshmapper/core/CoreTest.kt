@@ -312,8 +312,8 @@ class CoreTest {
     @Test
     fun `the exported line leaves out what is not known`() {
         val sample = Sample(1_800_000_000_000, -15.79, -47.88, 8f, "LONG_FAST", Signal(-97, 5.25f, 22.75f, 2))
-        assertEquals("2027-01-15T08:00:00Z,-15.790000,-47.880000,8.0,LONG_FAST,-97,5.25,2\n", csvLine(sample))
-        assertEquals("2027-01-15T08:00:00Z,-15.790000,-47.880000,8.0,,,,\n", csvLine(sample.copy(preset = null, signal = null)))
+        assertEquals("2027-01-15T08:00:00Z,-15.790000,-47.880000,8.0,LONG_FAST,-97,5.25,2,0\n", csvLine(sample))
+        assertEquals("2027-01-15T08:00:00Z,-15.790000,-47.880000,8.0,,,,,\n", csvLine(sample.copy(preset = null, signal = null)))
         assertEquals(csvLine(sample).count { it == ',' }, CSV_HEADER.count { it == ',' })
     }
 
@@ -334,5 +334,89 @@ class CoreTest {
     fun `radios are told from other devices by the name`() {
         assertTrue(listOf("Meshtastic_ab12", "PT2V_0f3c", "\uD83D\uDCE1_9b54").all(::isRadioName))
         assertTrue(listOf(null, "", "JBL Flip 5", "Mi Band_ABCD", "_ab12").none(::isRadioName))
+    }
+
+    private fun north(metres: Int) = FIX.copy(lat = FIX.lat + metres / 111_320.0)
+
+    @Test
+    fun `a test signal may be repeated once and carries no measurement`() {
+        val packet = testSignal(77, NOW).packet!!
+        assertEquals(listOf(77, -1, 1, false), packet.run { listOf(id, to, hop_limit, want_ack) })
+        val data = packet.decoded!!
+        assertEquals(PortNum.TELEMETRY_APP, data.portnum)
+        assertEquals(false, data.want_response)
+        assertEquals(Telemetry.Builder().time(NOW_S.toInt()).build(), Telemetry.ADAPTER.decode(data.payload))
+    }
+
+    @Test
+    fun `test signals wait for movement, a new place and a minute`() {
+        val active = ActiveMode(setOf(testPlaceOf(north(3_000).lat, FIX.lon)))
+        assertEquals(false, active.wants(FIX, 0))
+        assertEquals(false, active.wants(north(50), 1_000))
+        assertEquals(false, active.wants(north(500).copy(accuracyM = 80f), 1_000))
+        assertTrue(active.wants(north(500), 2_000))
+        active.onSent(1, north(500), 2_000)
+        assertEquals(false, active.wants(north(1_000), 61_000))
+        assertTrue(active.wants(north(1_000), 62_000))
+        // Tested before, in this recording or in another.
+        active.onSent(2, north(1_000), 62_000)
+        assertEquals(false, active.wants(north(500), 500_000))
+        assertEquals(false, active.wants(north(3_000), 500_000))
+    }
+
+    @Test
+    fun `test signals wait while the channel is busy, and longer on slow presets`() {
+        val active = ActiveMode(emptySet())
+        active.wants(FIX, 0)
+        for (line in listOf("Packet RX: 6000ms", "Packet RX (noise?) : 5000ms", "Packet TX: 4000ms\n")) active.onLine(line, 1_000)
+        active.onLine("Received text msg from=0x1, msg=Packet RX: 60000ms", 1_000)
+        assertTrue(active.isBusy(2_000))
+        assertEquals(false, active.wants(north(500), 2_000))
+        assertTrue(active.wants(north(500), 62_000))
+        active.onSent(1, north(500), 62_000)
+        active.onLine("Packet TX: 2000ms", 63_000)
+        assertEquals(false, active.wants(north(1_000), 200_000))
+        assertTrue(active.wants(north(1_000), 262_000))
+    }
+
+    @Test
+    fun `the repetition of a test signal proves that this radio was heard`() {
+        val active = ActiveMode(emptySet())
+        active.onSent(0x1a2b3c4d, FIX, 0)
+        val line = "Lora RX (id=0x1a2b3c4d fr=0x11111111 to=0xffffffff, transport = 1, WantAck=0, HopLim=0 Ch=8 " +
+            "encrypted len=33 rxSNR=-7.25 rxRSSI=-104 hopStart=1 relay=0x54)"
+        val echo = receptionIn(line, NOW)!!
+        assertTrue(active.isEcho(echo, OWN, 5_000))
+        assertEquals(false, active.isEcho(echo, OWN, 31_000))
+        assertEquals(false, active.isEcho(echo, OWN + 1, 5_000))
+        assertEquals(false, active.isEcho(receptionIn(line.replace("3c4d", "3c4e"), NOW)!!, OWN, 5_000))
+        assertEquals(listOf(true, false), List(2) { active.onEcho() })
+
+        val lora = LoraSettings(11, "LONG_FAST")
+        val placed = readingOfEcho(echo, lora, FIX, NOW) as Reading.Placed
+        assertEquals(Signal(-104, -7.25f, 10.25f, hops = 1, heardBack = true), placed.sample.signal)
+        val mqtt = receptionIn(line.replace(" hopStart", " via MQTT hopStart"), NOW)!!
+        assertEquals(Reading.FromInternet, readingOfEcho(mqtt, lora, FIX, NOW))
+    }
+
+    @Test
+    fun `a spot tells that this radio was heard there, whichever reading is the clearest`() {
+        val grid = CoverageGrid()
+        grid.add(FIX.lat, FIX.lon, 20f)
+        assertTrue("\"heard\":false" in grid.toGeoJson())
+        grid.add(FIX.lat, FIX.lon, 2f, heardBack = true)
+        grid.add(FIX.lat, FIX.lon, 25f)
+        assertTrue("\"quality\":\"STRONG\",\"heard\":true" in grid.toGeoJson())
+        assertEquals(1, grid.size)
+    }
+
+    @Test
+    fun `a private area is a circle on the ground`() {
+        val area = PrivateArea(FIX.lat, FIX.lon, 500)
+        assertTrue(area.has(FIX.lat, FIX.lon) && area.has(north(490).lat, FIX.lon))
+        assertEquals(false, area.has(north(510).lat, FIX.lon))
+        val outline = area.outline()
+        assertEquals(outline.first(), outline.last())
+        for ((lat, lon) in outline) assertEquals(500.0, distanceM(FIX.lat, FIX.lon, lat, lon), 1.0)
     }
 }

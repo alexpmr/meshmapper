@@ -9,17 +9,19 @@ import com.pt2vhf.meshmapper.core.CSV_HEADER
 import com.pt2vhf.meshmapper.core.Cell
 import com.pt2vhf.meshmapper.core.CoverageGrid
 import com.pt2vhf.meshmapper.core.Heard
+import com.pt2vhf.meshmapper.core.PrivateArea
 import com.pt2vhf.meshmapper.core.Sample
 import com.pt2vhf.meshmapper.core.Signal
 import com.pt2vhf.meshmapper.core.Stats
 import com.pt2vhf.meshmapper.core.csvLine
 import com.pt2vhf.meshmapper.core.stretchOf
+import com.pt2vhf.meshmapper.core.testPlaceOf
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /** Every reading, and which ones still have to reach the site. Calls block; keep them off the main thread. */
-class SampleStore(context: Context) : SQLiteOpenHelper(context, "samples.db", null, 3) {
+class SampleStore(context: Context) : SQLiteOpenHelper(context, "samples.db", null, 4) {
     private val _version = MutableStateFlow(0)
 
     /** Changes whenever the stored readings or the queue do. */
@@ -31,7 +33,7 @@ class SampleStore(context: Context) : SQLiteOpenHelper(context, "samples.db", nu
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 time INTEGER NOT NULL, lat REAL NOT NULL, lon REAL NOT NULL, acc REAL NOT NULL,
                 rssi INTEGER, snr REAL, margin REAL, hops INTEGER, preset TEXT,
-                queued INTEGER NOT NULL)""",
+                queued INTEGER NOT NULL, heard_back INTEGER NOT NULL DEFAULT 0)""",
         )
         db.execSQL("CREATE INDEX sample_queued ON sample(id) WHERE queued = 1")
         createPassed(db)
@@ -41,9 +43,13 @@ class SampleStore(context: Context) : SQLiteOpenHelper(context, "samples.db", nu
     private fun createPassed(db: SQLiteDatabase) =
         db.execSQL("CREATE TABLE passed (row INTEGER NOT NULL, col INTEGER NOT NULL, PRIMARY KEY (row, col)) WITHOUT ROWID")
 
-    /** Version 2 did not have the squares passed. Version 1 had neither places where nothing was heard, nor hops, nor preset. */
+    /** Version 3 did not have who heard this radio, nor version 2 the squares passed. Version 1 had neither places where nothing was heard, nor hops, nor preset. */
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        if (oldVersion == 2) return createPassed(db)
+        if (oldVersion >= 2) {
+            db.execSQL("ALTER TABLE sample ADD COLUMN heard_back INTEGER NOT NULL DEFAULT 0")
+            if (oldVersion == 2) createPassed(db)
+            return
+        }
         db.execSQL("DROP INDEX sample_queued")
         db.execSQL("ALTER TABLE sample RENAME TO sample_1")
         onCreate(db)
@@ -65,6 +71,7 @@ class SampleStore(context: Context) : SQLiteOpenHelper(context, "samples.db", nu
             put("hops", sample.signal?.hops)
             put("preset", sample.preset)
             put("queued", if (queue) 1 else 0)
+            put("heard_back", if (sample.signal?.heardBack == true) 1 else 0)
         }
         writableDatabase.insertOrThrow("sample", null, row)
         writePassed(stretchOf(sample.lat, sample.lon))
@@ -102,13 +109,26 @@ class SampleStore(context: Context) : SQLiteOpenHelper(context, "samples.db", nu
     /** The reading in the current row, read by [COLUMNS]. */
     private fun Cursor.sample() = Sample(
         getLong(1), getDouble(2), getDouble(3), getFloat(4), getString(9),
-        if (isNull(5)) null else Signal(getInt(5), getFloat(6), getFloat(7), if (isNull(8)) null else getInt(8)),
+        if (isNull(5)) null else Signal(getInt(5), getFloat(6), getFloat(7), if (isNull(8)) null else getInt(8), getInt(10) == 1),
     )
 
     /** Takes queued readings up to [lastId] out of the queue; with the default, all of them. */
     fun unqueue(lastId: Long = Long.MAX_VALUE) {
         writableDatabase.execSQL("UPDATE sample SET queued = 0 WHERE queued = 1 AND id <= ?", arrayOf(lastId))
         changed()
+    }
+
+    /** Takes the queued readings inside [area] out of the queue. */
+    fun unqueueIn(area: PrivateArea) {
+        for ((id, sample) in queued(Int.MAX_VALUE)) {
+            if (area.has(sample.lat, sample.lon)) writableDatabase.execSQL("UPDATE sample SET queued = 0 WHERE id = ?", arrayOf(id))
+        }
+        changed()
+    }
+
+    /** The places where a test signal of this radio was heard by someone. */
+    fun heardBackPlaces(): Set<Cell> = readableDatabase.rawQuery("SELECT lat, lon FROM sample WHERE heard_back = 1", null).use { c ->
+        buildSet { while (c.moveToNext()) add(testPlaceOf(c.getDouble(0), c.getDouble(1))) }
     }
 
     fun counts(): Counts = readableDatabase.rawQuery(
@@ -121,13 +141,13 @@ class SampleStore(context: Context) : SQLiteOpenHelper(context, "samples.db", nu
 
     /** Adds the readings after [afterId] to [grid] and returns the last id seen. */
     fun addTo(grid: CoverageGrid, afterId: Long): Long = readableDatabase.rawQuery(
-        "SELECT id, lat, lon, margin FROM sample WHERE id > ? ORDER BY id",
+        "SELECT id, lat, lon, margin, heard_back FROM sample WHERE id > ? ORDER BY id",
         arrayOf(afterId.toString()),
     ).use { c ->
         var last = afterId
         while (c.moveToNext()) {
             last = c.getLong(0)
-            grid.add(c.getDouble(1), c.getDouble(2), if (c.isNull(3)) null else c.getFloat(3))
+            grid.add(c.getDouble(1), c.getDouble(2), if (c.isNull(3)) null else c.getFloat(3), c.getInt(4) == 1)
         }
         last
     }
@@ -168,7 +188,7 @@ class SampleStore(context: Context) : SQLiteOpenHelper(context, "samples.db", nu
     private fun changed() = synchronized(_version) { _version.value++ }
 
     private companion object {
-        const val COLUMNS = "id, time, lat, lon, acc, rssi, snr, margin, hops, preset"
+        const val COLUMNS = "id, time, lat, lon, acc, rssi, snr, margin, hops, preset, heard_back"
     }
 }
 

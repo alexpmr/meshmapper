@@ -14,9 +14,10 @@
     <string name="cancel">Cancelar</string>
     <string name="scanning">Procurando rádios Meshtastic por perto…</string>
     <string name="scan_hint">Na primeira conexão, desconecte o rádio no app oficial do Meshtastic. O Android pode pedir o PIN do rádio.</string>
-    <string name="scan_missing">Seu rádio não aparece? Ele some da lista enquanto está conectado a outro celular, tablet ou computador. Desconecte-o lá e confira se o Bluetooth do rádio está ligado.</string>
+    <string name="scan_missing">Seu rádio não aparece? Ele some da lista enquanto está conectado a outro celular, tablet ou computador. Desconecte-o lá e confira se o Bluetooth do rádio está ligado. Também dá para ligar o rádio ao celular por um cabo USB (OTG).</string>
     <string name="radio_in_use">Em uso por outro app deste celular</string>
     <string name="radio_paired">Já pareado com este celular</string>
+    <string name="radio_cable">Conectado pelo cabo USB</string>
     <string name="scan_failed">Não foi possível procurar rádios. Verifique se o Bluetooth está ligado.</string>
     <string name="unnamed_radio">Rádio sem nome</string>
 
@@ -31,6 +32,8 @@
     <string name="status_idle">Parado</string>
     <string name="status_searching">Procurando os rádios que você já usou…</string>
     <string name="status_in_use">Desconecte o rádio no app oficial do Meshtastic para preparar o uso junto. O mapeamento começa sozinho depois.</string>
+    <string name="status_cable">Ligue o rádio pelo cabo USB e permita o acesso quando o Android perguntar.</string>
+    <string name="status_private">Área privada: nada é gravado aqui</string>
     <string name="status_connecting">Conectando ao rádio…</string>
     <string name="status_reconnecting">Rádio fora de alcance. Tentando reconectar…</string>
     <string name="status_waiting_gps">Conectado. Aguardando GPS com boa precisão…</string>
@@ -45,6 +48,7 @@
     <string name="last_vague_position">Pacote ouvido, mas o GPS está com precisão pior que 50 m. Vá para um lugar aberto.</string>
     <string name="path_direct">, direto</string>
     <string name="path_repeated">, repetido por outro nó</string>
+    <string name="path_heard_back">, seu sinal repetido por outro nó</string>
     <string name="last_heard">Último: RSSI %1$d dBm, SNR %2$.1f dB</string>
 
     <string name="go_on">Continuar</string>
@@ -149,6 +153,29 @@
         <item quantity="many">%1$d de regiões baixadas, %2$s. A mais antiga é de %3$s.</item>
         <item quantity="other">%1$d regiões baixadas, %2$s. A mais antiga é de %3$s.</item>
     </plurals>
+    <string name="color_blind">Cores para daltônicos</string>
+
+    <string name="active_mode">Modo ativo (em teste)</string>
+    <string name="active_switch">Testar se a rede me ouve</string>
+    <string name="active_text">Desligado, o app só escuta. Ligado, o rádio transmite sinais curtos de teste enquanto você se move, e o mapa marca com um ponto branco onde alguém ouviu você.</string>
+    <string name="active_notice_title">O rádio vai transmitir</string>
+    <string name="active_notice_text">No modo ativo, o app faz seu rádio transmitir um sinal curto de teste, uma telemetria vazia, no canal principal. O sinal não leva sua localização nem mensagens, mas leva o número do seu rádio, como toda transmissão do Meshtastic, e outros podem ouvi-lo.\n\nQuem ouve o sinal o repete uma vez. Quando seu rádio escuta essa repetição, o app sabe que você foi ouvido ali. Sem repetição não dá para concluir nada: o lugar fica sem marca.\n\nHá no máximo um sinal por minuto, depois de você andar pelo menos 100 m e só em lugares ainda não testados. O app espera quando o canal está ocupado e não transmite em áreas privadas.\n\nSe foi ouvido ou não fica só neste celular. Use o modo ativo com a antena conectada.</string>
+    <string name="active_accept">Ligar</string>
+    <string name="tests">Modo ativo: %1$d sinais enviados, %2$d ouvidos pela rede</string>
+    <string name="tests_busy">. Canal ocupado, aguardando.</string>
+    <string name="tests_unavailable">. Parado: este rádio não envia o registro interno, necessário para o teste.</string>
+    <string name="legend_heard">Com ponto branco: a rede também ouviu você</string>
+
+    <string name="private_areas">Áreas privadas</string>
+    <string name="private_text">Nelas o app não grava, não envia e não transmite nada. Elas aparecem em roxo no seu mapa e ficam só neste celular.</string>
+    <string name="private_area">Área %1$d, raio de %2$d m</string>
+    <string name="private_add">Criar no centro do mapa</string>
+    <string name="private_add_title">Nova área privada</string>
+    <string name="private_add_text">O centro será o ponto no meio do mapa. Os pontos já gravados ali continuam neste celular, e os que estavam na fila não são mais enviados. Os já enviados continuam no mapa público.</string>
+    <string name="private_radius">Raio de %1$d m</string>
+    <string name="private_create">Criar</string>
+    <string name="remove">Remover</string>
+
     <string name="while_mapping">Durante o mapeamento</string>
     <string name="screen_on">Manter a tela ligada</string>
     <string name="sound_heard">Som ao ouvir a rede</string>

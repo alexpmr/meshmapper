@@ -4,10 +4,12 @@ import android.database.sqlite.SQLiteDatabase
 import androidx.test.core.app.ApplicationProvider
 import com.pt2vhf.meshmapper.core.CSV_HEADER
 import com.pt2vhf.meshmapper.core.CoverageGrid
+import com.pt2vhf.meshmapper.core.PrivateArea
 import com.pt2vhf.meshmapper.core.Sample
 import com.pt2vhf.meshmapper.core.Signal
 import com.pt2vhf.meshmapper.core.csvLine
 import com.pt2vhf.meshmapper.core.stretchOf
+import com.pt2vhf.meshmapper.core.testPlaceOf
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -73,6 +75,38 @@ class SampleStoreTest {
         assertEquals(0, app.store.stats().stretches)
         app.store.addPassed(stretchOf(heard.lat, heard.lon))
         assertEquals(1, app.store.stats().heardStretches)
+        app.store.add(heard.copy(signal = heard.signal!!.copy(heardBack = true)), queue = false)
+        assertEquals(setOf(testPlaceOf(heard.lat, heard.lon)), app.store.heardBackPlaces())
+    }
+
+    @Test
+    fun `an update from version 3 keeps the readings and the route`() {
+        val file = app.getDatabasePath("samples.db").apply { parentFile!!.mkdirs() }
+        SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
+            db.execSQL(
+                """CREATE TABLE sample (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    time INTEGER NOT NULL, lat REAL NOT NULL, lon REAL NOT NULL, acc REAL NOT NULL,
+                    rssi INTEGER, snr REAL, margin REAL, hops INTEGER, preset TEXT,
+                    queued INTEGER NOT NULL)""",
+            )
+            db.execSQL("CREATE INDEX sample_queued ON sample(id) WHERE queued = 1")
+            db.execSQL("CREATE TABLE passed (row INTEGER NOT NULL, col INTEGER NOT NULL, PRIMARY KEY (row, col)) WITHOUT ROWID")
+            db.execSQL("INSERT INTO sample VALUES (7, 1800000000000, -15.79, -47.88, 8, -97, 5.25, 22.75, 2, 'LONG_FAST', 1)")
+            db.execSQL("INSERT INTO passed VALUES (1, 2)")
+            db.version = 3
+        }
+        assertEquals(mapOf(7L to heard), app.store.queued(10))
+        assertEquals(1, app.store.stats().stretches)
+    }
+
+    @Test
+    fun `a new private area takes its readings out of the queue only`() {
+        val away = heard.copy(lat = -15.90)
+        for (sample in listOf(heard, away)) app.store.add(sample, queue = true)
+        app.store.unqueueIn(PrivateArea(heard.lat, heard.lon, 500))
+        assertEquals(listOf(away), app.store.queued(10).values.toList())
+        assertEquals(2, app.store.latest(10).size)
     }
 
     @Test

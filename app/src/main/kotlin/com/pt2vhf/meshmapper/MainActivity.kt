@@ -58,6 +58,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -144,12 +145,15 @@ class MainActivity : ComponentActivity() {
                     SystemBarStyle.dark(TRANSPARENT),
                 )
             }
-            MaterialTheme(colorScheme = colors) {
-                Surface(Modifier.fillMaxSize().then(if (splash) Modifier.clearAndSetSemantics {} else Modifier)) {
-                    // Already there under the opening screen, so that the radio and the map are ready sooner.
-                    MainScreen(app, covered = splash, ::setShare, ::quit)
+            val colorBlind by app.settings.colorBlind.on.collectAsStateWithLifecycle()
+            CompositionLocalProvider(LocalPalette provides if (colorBlind) Palette.COLOR_BLIND else Palette.USUAL) {
+                MaterialTheme(colorScheme = colors) {
+                    Surface(Modifier.fillMaxSize().then(if (splash) Modifier.clearAndSetSemantics {} else Modifier)) {
+                        // Already there under the opening screen, so that the radio and the map are ready sooner.
+                        MainScreen(app, covered = splash, ::setShare, ::quit)
+                    }
+                    if (splash) Splash(onEnd = { splash = false })
                 }
-                if (splash) Splash(onEnd = { splash = false })
             }
         }
     }
@@ -250,6 +254,7 @@ private fun MainScreen(app: MapperApp, covered: Boolean, setShare: (Boolean) -> 
         window.keepScreenOn = screenOn && recorder.running
         onDispose { window.keepScreenOn = false }
     }
+    val privateAreas by app.settings.privateAreas.collectAsStateWithLifecycle()
     val camera = remember { MapCamera() }
     // The place on screen is often where the phone is, so nothing is asked before the notice is accepted.
     LaunchedEffect(accepted) {
@@ -262,7 +267,7 @@ private fun MainScreen(app: MapperApp, covered: Boolean, setShare: (Boolean) -> 
 
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            CoverageMap(camera, coverage.geoJson, darkMap, located, recorder.hasFix, Modifier.fillMaxSize())
+            CoverageMap(camera, coverage.geoJson, privateAreas, darkMap, located, recorder.hasFix, Modifier.fillMaxSize())
             Column(
                 Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -297,10 +302,12 @@ private fun MainScreen(app: MapperApp, covered: Boolean, setShare: (Boolean) -> 
             if (camera.publicArea != null) {
                 Text(stringResource(R.string.legend_public), style = MaterialTheme.typography.labelMedium)
             }
+            if (recorder.tests != null) Text(stringResource(R.string.legend_heard), style = MaterialTheme.typography.labelMedium)
             Text(statusText(recorder), style = MaterialTheme.typography.titleMedium)
             Text(stringResource(R.string.counts, coverage.counts.total, coverage.counts.queued))
             conditionsText(recorder)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-            if (recorder.phase == Phase.CONNECTED || recorder.last != null) Text(lastText(recorder.last))
+            recorder.tests?.takeIf { recorder.phase == Phase.CONNECTED }?.let { Text(testsText(it)) }
+            if (!recorder.isPrivate && (recorder.phase == Phase.CONNECTED || recorder.last != null)) Text(lastText(recorder.last))
             when {
                 recorder.running -> Button(onClick = { RecorderService.stop(context) }) {
                     Text(stringResource(R.string.stop))
@@ -453,12 +460,24 @@ private fun statusText(state: RecorderState) = stringResource(
         Phase.IDLE -> R.string.status_idle
         Phase.SEARCHING -> R.string.status_searching
         Phase.IN_USE -> R.string.status_in_use
+        Phase.CABLE -> R.string.status_cable
         Phase.CONNECTING -> R.string.status_connecting
         Phase.RECONNECTING -> R.string.status_reconnecting
         Phase.FAILED -> R.string.status_failed
-        Phase.CONNECTED -> if (state.hasFix) R.string.status_listening else R.string.status_waiting_gps
+        Phase.CONNECTED -> when {
+            state.isPrivate -> R.string.status_private
+            state.hasFix -> R.string.status_listening
+            else -> R.string.status_waiting_gps
+        }
     },
 )
+
+@Composable
+private fun testsText(tests: Tests) = stringResource(R.string.tests, tests.sent, tests.heardBack) + when {
+    !tests.canSend -> stringResource(R.string.tests_unavailable)
+    tests.busy -> stringResource(R.string.tests_busy)
+    else -> ""
+}
 
 /** How well the phone knows where it is and how much battery the radio has, as far as they are known. */
 @Composable
@@ -477,7 +496,7 @@ private fun conditionsText(state: RecorderState): String? = listOfNotNull(
 @Composable
 private fun lastText(last: Reading?) = when (last) {
     is Reading.Placed -> last.sample.signal?.let { signal ->
-        stringResource(R.string.last_heard, signal.rssi, signal.snr) + pathText(signal.hops)
+        stringResource(R.string.last_heard, signal.rssi, signal.snr) + pathText(signal)
     }.orEmpty()
     Reading.FromInternet -> stringResource(R.string.last_from_internet)
     Reading.Old -> stringResource(R.string.last_old)
@@ -632,7 +651,7 @@ private fun RadioDialog(onPick: (Radio) -> Unit, onDismiss: () -> Unit) {
         while (true) {
             for (radio in context.radiosOfThisPhone()) {
                 // One heard in the scan is free, unless some app has connected to it since.
-                if (radio.link == Link.IN_USE || found[radio.radio.address]?.link != Link.NEARBY) found[radio.radio.address] = radio
+                if (radio.link == Link.IN_USE || radio.link == Link.CABLE || found[radio.radio.address]?.link != Link.NEARBY) found[radio.radio.address] = radio
             }
             delay(2_000)
         }
@@ -652,6 +671,7 @@ private fun RadioDialog(onPick: (Radio) -> Unit, onDismiss: () -> Unit) {
                                 Link.NEARBY -> null
                                 Link.PAIRED -> R.string.radio_paired
                                 Link.IN_USE -> R.string.radio_in_use
+                                Link.CABLE -> R.string.radio_cable
                             }?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall) }
                         }
                     }

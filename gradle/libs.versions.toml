@@ -18,6 +18,7 @@ robolectric = "4.18.1"
 [libraries]
 meshtastic-core = { module = "org.meshtastic:sdk-core", version.ref = "meshtasticSdk" }
 meshtastic-ble = { module = "org.meshtastic:sdk-transport-ble", version.ref = "meshtasticSdk" }
+meshtastic-serial = { module = "org.meshtastic:sdk-transport-serial", version.ref = "meshtasticSdk" }
 meshtastic-protobufs = { module = "org.meshtastic:protobufs", version.ref = "meshtasticProtobufs" }
 coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
 serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serialization" }
@@ -27,6 +28,7 @@ compose-material3 = { module = "androidx.compose.material3:material3", version.r
 activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }
 lifecycle-compose = { module = "androidx.lifecycle:lifecycle-runtime-compose", version.ref = "lifecycle" }
 work = { module = "androidx.work:work-runtime", version.ref = "work" }
+androidx-annotation = { module = "androidx.annotation:annotation", version = "1.10.0" }
 androidx-core = { module = "androidx.core:core-ktx", version.ref = "core" }
 test-core = { module = "androidx.test:core", version = "1.7.0" }
 maplibre = { module = "org.maplibre.gl:android-sdk", version.ref = "maplibre" }
@@ -36,6 +38,7 @@ junit = { module = "junit:junit", version.ref = "junit" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
+android-library = { id = "com.android.library", version.ref = "agp" }
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }

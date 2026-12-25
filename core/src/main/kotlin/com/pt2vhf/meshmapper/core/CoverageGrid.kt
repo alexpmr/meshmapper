@@ -10,6 +10,7 @@ import kotlin.math.tan
 enum class Quality { SILENT, WEAK, FAIR, STRONG }
 
 private const val CELL_LAT = 0.0005 // about 55 m
+private const val TEST_LAT = 0.002 // about 220 m
 private const val STRETCH_LAT = 0.005 // about 550 m
 private const val MERCATOR_MAX_LAT = 85.05
 private const val M_PER_DEGREE = 111_320.0
@@ -43,6 +44,9 @@ data class Cell(val row: Long, val col: Long)
 /** The square of about 550 m with this place in it, for telling how much of a route had a signal. */
 fun stretchOf(lat: Double, lon: Double) = cellOf(lat, lon, STRETCH_LAT)
 
+/** The square of about 220 m with this place in it, which one test signal stands for. */
+fun testPlaceOf(lat: Double, lon: Double) = cellOf(lat, lon, TEST_LAT)
+
 private fun cellOf(lat: Double, lon: Double, size: Double): Cell {
     val row = floor(lat / size).toLong()
     // Taken from the row alone, so every square in a row lines up.
@@ -52,7 +56,7 @@ private fun cellOf(lat: Double, lon: Double, size: Double): Cell {
 
 /** Keeps the clearest reading in each square of about 55 m, at the place where it was taken. Not thread-safe. */
 class CoverageGrid {
-    private class Spot(val lat: Double, val lon: Double, val marginDb: Float?)
+    private class Spot(val lat: Double, val lon: Double, val marginDb: Float?, val heardBack: Boolean)
 
     private val best = HashMap<Cell, Spot>()
 
@@ -61,11 +65,19 @@ class CoverageGrid {
     /** The ground of the squares where something was heard. */
     val coveredM2 get() = best.values.count { it.marginDb != null } * (CELL_LAT * M_PER_DEGREE).let { it * it }
 
-    /** [marginDb] is null for a place where nothing was heard, which gives way to any reading. */
-    fun add(lat: Double, lon: Double, marginDb: Float?) {
+    /**
+     * [marginDb] is null for a place where nothing was heard, which gives way to any reading. [heardBack] tells that this
+     * radio was heard too, and one such reading is enough for its square.
+     */
+    fun add(lat: Double, lon: Double, marginDb: Float?, heardBack: Boolean = false) {
         val cell = cellOf(lat, lon, CELL_LAT)
         val known = best[cell]
-        if (known == null || (marginDb != null && marginDb > (known.marginDb ?: Float.NEGATIVE_INFINITY))) best[cell] = Spot(lat, lon, marginDb)
+        val both = heardBack || known?.heardBack == true
+        if (known == null || (marginDb != null && marginDb > (known.marginDb ?: Float.NEGATIVE_INFINITY))) {
+            best[cell] = Spot(lat, lon, marginDb, both)
+        } else if (both != known.heardBack) {
+            best[cell] = Spot(known.lat, known.lon, known.marginDb, both)
+        }
     }
 
     /** The smallest area with every place where something was heard; null when there is none. */
@@ -75,7 +87,7 @@ class CoverageGrid {
         return Area(heard.minOf { it.lat }, heard.minOf { it.lon }, heard.maxOf { it.lat }, heard.maxOf { it.lon })
     }
 
-    /** GeoJSON points with a `quality`, and in `stretch` how much larger the map draws a metre there than at the equator. */
+    /** GeoJSON points with a `quality`, whether this radio was `heard` there too, and in `stretch` how much larger the map draws a metre there than at the equator. */
     fun toGeoJson(): String = best.values.joinToString(
         separator = ",",
         prefix = """{"type":"FeatureCollection","features":[""",
@@ -83,9 +95,9 @@ class CoverageGrid {
     ) { spot ->
         String.format(
             Locale.ROOT,
-            """{"type":"Feature","properties":{"quality":"%s","stretch":%.4f},""" +
+            """{"type":"Feature","properties":{"quality":"%s","heard":%b,"stretch":%.4f},""" +
                 """"geometry":{"type":"Point","coordinates":[%.6f,%.6f]}}""",
-            qualityOf(spot.marginDb), 1 / cos(spot.lat * PI / 180).coerceAtLeast(0.01), spot.lon, spot.lat,
+            qualityOf(spot.marginDb), spot.heardBack, 1 / cos(spot.lat * PI / 180).coerceAtLeast(0.01), spot.lon, spot.lat,
         )
     }
 }
