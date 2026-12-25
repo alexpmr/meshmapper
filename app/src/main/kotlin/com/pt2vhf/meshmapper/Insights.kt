@@ -142,8 +142,12 @@ private fun describe(hour: Int, signal: HourSignal?): String =
     if (signal == null) {
         stringResource(R.string.signal_hour_none, hour)
     } else {
-        stringResource(R.string.signal_hour, hour, stringResource(qualityOf(signal.marginDb).label)) +
-            pluralStringResource(R.plurals.receptions, signal.count, signal.count)
+        stringResource(
+            R.string.signal_hour,
+            hour,
+            stringResource(qualityOf(signal.marginDb).label),
+            pluralStringResource(R.plurals.receptions, signal.count, signal.count),
+        )
     }
 
 private val Quality.label

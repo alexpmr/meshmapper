@@ -85,7 +85,7 @@
     <string name="signal_today">Hoje, por hora</string>
     <string name="signal_today_none">Nenhuma recepção hoje.</string>
     <string name="signal_chart_text">Quanto mais alta a barra, melhor o sinal médio. Toque em uma hora para ver os detalhes.</string>
-    <string name="signal_hour">%1$dh: %2$s, </string>
+    <string name="signal_hour">%1$dh: %2$s, %3$s</string>
     <string name="signal_hour_none">%1$dh: sem recepção</string>
     <string name="hour">%1$dh</string>
     <plurals name="receptions">
@@ -100,7 +100,7 @@
     <string name="stats_area_text">Soma dos quadrados de cerca de 55 m onde seu rádio ouviu a rede.</string>
     <string name="stats_receptions">Recepções</string>
     <string name="number">%1$,d</string>
-    <string name="stats_receptions_text">%1$,d diretas e %2$,d repetidas por outro nó. As demais não informam o caminho.</string>
+    <string name="stats_receptions_text">Diretas: %1$,d. Repetidas por outro nó: %2$,d. As demais não informam o caminho.</string>
     <string name="stats_route">Trajeto com sinal</string>
     <string name="percent">%1$d%%</string>
     <string name="stats_route_text">A rede foi ouvida em %1$,d de %2$,d trechos de cerca de 550 m por onde você passou com o rádio ligado. Conta desde a versão 0.8.0.</string>
