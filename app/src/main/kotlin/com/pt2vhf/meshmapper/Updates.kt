@@ -6,10 +6,11 @@ import android.content.Intent
 import android.os.Build
 import android.util.Log
 import androidx.core.net.toUri
-import com.pt2vhf.meshmapper.core.newerVersionIn
+import com.pt2vhf.meshmapper.core.playVersionIn
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.IOException
+import java.io.Serializable
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -17,8 +18,11 @@ import java.net.URL
 private const val CATALOG = "https://www.pt2vhf.com/update.php?product=meshmapper"
 private const val PLAY = "com.android.vending"
 
-/** A version newer than this one, or null when there is none or it cannot be told now. */
-suspend fun newerVersion(): String? = withContext(Dispatchers.IO) {
+/** What the site says about newer versions: [newer] is null when this one is the latest. */
+data class Latest(val newer: String?) : Serializable
+
+/** Null when it cannot be told now. */
+suspend fun latestVersion(): Latest? = withContext(Dispatchers.IO) {
     val reply = try {
         val connection = URL(CATALOG).openConnection() as HttpURLConnection
         connection.connectTimeout = 10_000
@@ -32,7 +36,7 @@ suspend fun newerVersion(): String? = withContext(Dispatchers.IO) {
         Log.i("Updates", "Could not look for a new version", e)
         return@withContext null
     }
-    newerVersionIn(reply, BuildConfig.VERSION_CODE)
+    playVersionIn(reply)?.let { play -> Latest(play.name.takeIf { play.code > BuildConfig.VERSION_CODE }) }
 }
 
 fun Context.isFromPlay(): Boolean = PLAY == if (Build.VERSION.SDK_INT >= 30) {

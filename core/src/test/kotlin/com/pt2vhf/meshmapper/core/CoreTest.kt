@@ -188,16 +188,29 @@ class CoreTest {
     }
 
     @Test
-    fun `only a version on Play with a higher code is announced`() {
-        fun announced(play: String) =
-            newerVersionIn("""{"schema":1,"product":"meshmapper","status":"unpublished","version":null$play}""", 7)
-        assertEquals("0.6.0", announced(""","play":{"version":"0.6.0","code":8,"url":"https://play.google.com/"}"""))
-        assertNull(announced(""","play":{"version":"0.5.1","code":7}"""))
-        assertNull(announced(""","play":{"version":"0.3.0","code":3}"""))
-        assertNull(announced(""","play":{"version":"0.6.0"}"""))
-        assertNull(announced(""","play":null"""))
-        assertNull(announced(""))
-        assertNull(newerVersionIn("""{"error":"Produto invalido"}""", 7))
-        assertNull(newerVersionIn("<html>", 7))
+    fun `the version on Play is told apart from a reply that does not say it`() {
+        fun told(play: String) =
+            playVersionIn("""{"schema":1,"product":"meshmapper","status":"unpublished","version":null$play}""")
+        assertEquals(
+            PlayVersion(8, "0.6.0"),
+            told(""","play":{"version":"0.6.0","code":8,"url":"https://play.google.com/"}"""),
+        )
+        assertNull(told(""","play":{"version":"0.6.0"}"""))
+        assertNull(told(""","play":{"version":null,"code":8}"""))
+        assertNull(told(""","play":null"""))
+        assertNull(told(""))
+        assertNull(playVersionIn("""{"error":"Produto invalido"}"""))
+        assertNull(playVersionIn("<html>"))
+    }
+
+    @Test
+    fun `the covered area leaves out places where nothing was heard`() {
+        val grid = CoverageGrid()
+        grid.add(-15.0, -47.0, null)
+        assertNull(grid.covered())
+        grid.add(-15.8, -47.9, 3f)
+        assertEquals(Area(-15.8, -47.9, -15.8, -47.9), grid.covered())
+        grid.add(-15.7, -48.1, 14f)
+        assertEquals(Area(-15.8, -48.1, -15.7, -47.9), grid.covered())
     }
 }

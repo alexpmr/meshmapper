@@ -11,6 +11,9 @@ private const val CELL_LAT = 0.0005 // about 55 m
 private const val FAIR_MARGIN_DB = 5f
 private const val STRONG_MARGIN_DB = 12f
 
+/** The corners of an area, in degrees. */
+data class Area(val south: Double, val west: Double, val north: Double, val east: Double)
+
 /** Keeps the clearest reading in each square of about 55 m, at the place where it was taken. Not thread-safe. */
 class CoverageGrid {
     private data class Cell(val row: Long, val col: Long)
@@ -27,6 +30,13 @@ class CoverageGrid {
         val cell = Cell(row, floor(lon / lonStep(row)).toLong())
         val known = best[cell]
         if (known == null || (marginDb != null && marginDb > (known.marginDb ?: Float.NEGATIVE_INFINITY))) best[cell] = Spot(lat, lon, marginDb)
+    }
+
+    /** The smallest area with every place where something was heard; null when there is none. */
+    fun covered(): Area? {
+        val heard = best.values.filter { it.marginDb != null }
+        if (heard.isEmpty()) return null
+        return Area(heard.minOf { it.lat }, heard.minOf { it.lon }, heard.maxOf { it.lat }, heard.maxOf { it.lon })
     }
 
     /** GeoJSON points with a `quality`, and in `stretch` how much larger the map draws a metre there than at the equator. */

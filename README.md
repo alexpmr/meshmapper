@@ -6,7 +6,11 @@ No primeiro uso, o app explica o que coleta e pede o aceite. Depois, a menos que
 
 ## Versão nova
 
-Ao abrir, o app consulta `https://www.pt2vhf.com/update.php?product=meshmapper` e avisa se houver versão mais nova no Google Play. Ele compara o `play.code` da resposta com o próprio versionCode. Só anuncie uma versão ali depois que os testadores puderem instalá-la. A biblioteca de atualização do Google não é software livre e não combina com a GPL do SDK do Meshtastic.
+Ao abrir, e ao voltar para a tela depois de 12 horas, o app consulta `https://www.pt2vhf.com/update.php?product=meshmapper` e avisa se houver versão mais nova no Google Play. Sem internet, tenta de novo até conseguir, e as Configurações mostram o resultado. Uma cópia instalada por APK não é atualizada pelo Play, por causa da assinatura, então nela o aviso explica o que fazer em vez de abrir a loja. O app compara o `play.code` da resposta com o próprio versionCode. Só anuncie uma versão ali depois que os testadores puderem instalá-la. A biblioteca de atualização do Google não é software livre e não combina com a GPL do SDK do Meshtastic.
+
+## Botões sobre o mapa
+
+A engrenagem abre as Configurações. O botão de enquadrar mostra toda a área coberta e só aparece quando há cobertura; os lugares onde nada foi ouvido não contam. O de posição volta a acompanhar o celular.
 
 ## Tela de abertura
 

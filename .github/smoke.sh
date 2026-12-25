@@ -79,9 +79,25 @@ adb exec-out screencap -p > smoke/notice-location.png
 tap 'Aceitar'
 check_recording first
 
+# Coverage about 60 km across, and a place far away where nothing was heard, which is not part of it.
+adb shell am force-stop $app
+db=/data/data/$app/databases
+cat > seed.sql <<'X'
+INSERT INTO sample (time, lat, lon, acc, rssi, snr, margin, hops, preset, queued) VALUES
+(1, -15.55, -48.15, 5, -90, 8, 25, 0, 'LONG_FAST', 0), (2, -15.80, -47.88, 5, -110, -5, 12, 0, 'LONG_FAST', 0),
+(3, -16.05, -47.65, 5, -120, -15, 2, 1, 'LONG_FAST', 0), (4, -10.0, -40.0, 5, NULL, NULL, NULL, NULL, 'LONG_FAST', 0);
+X
+adb push seed.sql /data/local/tmp/seed.sql
+adb shell "sqlite3 $db/samples.db < /data/local/tmp/seed.sql && chown -R \$(stat -c %u:%g $db) $db && restorecon -R $db"
+
 # With radios that have worked before, recording starts by itself.
 open_with '<boolean name="accepted" value="true" /><string name="known_radios">AA:BB:CC:DD:EE:FF Teste&#10;AA:BB:CC:DD:EE:00 Outro</string><int name="log_node_AA:BB:CC:DD:EE:FF" value="1" /><int name="log_sf_AA:BB:CC:DD:EE:FF" value="11" /><string name="log_preset_AA:BB:CC:DD:EE:FF">LONG_FAST</string>'
 check_recording again
+adb exec-out screencap -p > smoke/map.png
+tap 'Enquadrar a cobertura'
+adb exec-out screencap -p > smoke/framed.png
+tap 'Minha posição'
+adb exec-out screencap -p > smoke/followed.png
 tap 'Configurações'
 adb exec-out screencap -p > smoke/settings.png
 tap 'Fechar'

@@ -8,16 +8,20 @@ import android.Manifest.permission.POST_NOTIFICATIONS
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager.PERMISSION_GRANTED
+import android.graphics.Color.TRANSPARENT
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions
+import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -25,11 +29,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -63,6 +69,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -71,10 +79,13 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.withResumed
+import com.pt2vhf.meshmapper.core.Area
 import com.pt2vhf.meshmapper.core.CoverageGrid
 import com.pt2vhf.meshmapper.core.Quality
 import com.pt2vhf.meshmapper.core.Reading
@@ -86,6 +97,8 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 import org.meshtastic.sdk.transport.ble.BleScanner
 
+private const val CHECK_AGAIN_MS = 12 * 60 * 60_000L
+private const val CHECK_RETRY_MS = 60_000L
 private const val PRIVACY_URL = "https://www.pt2vhf.com/privacidade-meshmapper"
 
 private val colors = darkColorScheme(
@@ -121,6 +134,13 @@ class MainActivity : ComponentActivity() {
         val starting = !RecorderService.state.value.running
         setContent {
             var splash by rememberSaveable { mutableStateOf(starting) }
+            LaunchedEffect(splash) {
+                // The map is always light, and the opening screen and the panel dark, whatever the phone's theme.
+                enableEdgeToEdge(
+                    if (splash) SystemBarStyle.dark(TRANSPARENT) else SystemBarStyle.light(TRANSPARENT, TRANSPARENT),
+                    SystemBarStyle.dark(TRANSPARENT),
+                )
+            }
             MaterialTheme(colorScheme = colors) {
                 Surface(Modifier.fillMaxSize().then(if (splash) Modifier.clearAndSetSemantics {} else Modifier)) {
                     // Already there under the opening screen, so that the radio and the map are ready sooner.
@@ -164,8 +184,9 @@ private fun MainScreen(app: MapperApp, covered: Boolean, setShare: (Boolean) -> 
     var next by rememberSaveable { mutableStateOf(Next.RADIOS) }
     var choosing by rememberSaveable { mutableStateOf(false) }
     var notice by rememberSaveable { mutableStateOf(if (app.settings.accepted.value) null else Notice.RADIO) }
-    var newer by remember { mutableStateOf<String?>(null) }
-    var checked by rememberSaveable { mutableStateOf(false) }
+    var latest by rememberSaveable { mutableStateOf<Latest?>(null) }
+    var checkedAt by rememberSaveable { mutableStateOf<Long?>(null) }
+    var newer by rememberSaveable { mutableStateOf<String?>(null) }
     var configuring by rememberSaveable { mutableStateOf(false) }
     var denied by rememberSaveable { mutableStateOf(false) }
     var quitting by rememberSaveable { mutableStateOf(false) }
@@ -200,21 +221,55 @@ private fun MainScreen(app: MapperApp, covered: Boolean, setShare: (Boolean) -> 
         autoStarted = true
     }
     LaunchedEffect(Unit) {
-        if (checked) return@LaunchedEffect
-        newer = newerVersion()
-        checked = true
+        // A recording can keep the app open for days, so opening counts every time it comes back to the screen.
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            if (checkedAt?.let { SystemClock.elapsedRealtime() - it < CHECK_AGAIN_MS } == true) return@repeatOnLifecycle
+            // Without internet it asks again, less and less often, until it gets an answer.
+            var wait = CHECK_RETRY_MS
+            var found = latestVersion()
+            while (found == null) {
+                delay(wait)
+                wait = (wait * 2).coerceAtMost(CHECK_AGAIN_MS)
+                found = latestVersion()
+            }
+            checkedAt = SystemClock.elapsedRealtime()
+            latest = found
+            newer = found.newer
+        }
     }
+    val camera = remember { MapCamera() }
+    val density = LocalDensity.current
+    val direction = LocalLayoutDirection.current
+    val insets = WindowInsets.safeDrawing
     BackHandler { quitting = true }
 
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            CoverageMap(coverage.geoJson, located, recorder.hasFix, Modifier.fillMaxSize())
-            FilledIconButton(
-                onClick = { configuring = true },
-                modifier = Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(12.dp).size(48.dp),
-                colors = IconButtonDefaults.filledIconButtonColors(MaterialTheme.colorScheme.surface, Color.White),
+            CoverageMap(camera, coverage.geoJson, located, recorder.hasFix, Modifier.fillMaxSize())
+            Column(
+                Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Icon(painterResource(R.drawable.ic_settings), stringResource(R.string.settings))
+                MapButton(R.drawable.ic_settings, R.string.settings) { configuring = true }
+                coverage.area?.let { area ->
+                    MapButton(R.drawable.ic_frame, R.string.frame) {
+                        with(density) {
+                            val edge = 16.dp.roundToPx()
+                            // Room for these buttons, so that they cover no spot.
+                            val end = 72.dp.roundToPx()
+                            camera.frame(
+                                area,
+                                intArrayOf(
+                                    insets.getLeft(density, direction) + edge,
+                                    insets.getTop(density) + edge,
+                                    insets.getRight(density, direction) + end,
+                                    edge,
+                                ),
+                            )
+                        }
+                    }
+                }
+                if (recorder.hasFix) MapButton(R.drawable.ic_my_location, R.string.my_location) { camera.follow() }
             }
         }
         Column(
@@ -299,24 +354,31 @@ private fun MainScreen(app: MapperApp, covered: Boolean, setShare: (Boolean) -> 
             },
             share = share,
             setShare = setShare,
+            latest = latest,
             onDismiss = { configuring = false },
         )
     }
     newer?.takeIf { accepted && !covered }?.let { version ->
+        val fromPlay = remember { context.isFromPlay() }
         AlertDialog(
             onDismissRequest = { newer = null },
             title = { Text(stringResource(R.string.update_title)) },
             text = {
-                val byHand = if (context.isFromPlay()) "" else stringResource(R.string.update_by_hand)
-                Text(stringResource(R.string.update_text, version, BuildConfig.VERSION_NAME) + byHand)
+                val how = stringResource(if (fromPlay) R.string.update_play else R.string.update_by_hand)
+                Text(stringResource(R.string.update_text, version, BuildConfig.VERSION_NAME) + "\n\n" + how)
             },
             confirmButton = {
+                // Google Play cannot install over a copy with another signature, so there is nothing to open for it.
                 TextButton(onClick = {
                     newer = null
-                    context.openPlay()
-                }) { Text(stringResource(R.string.update_open)) }
+                    if (fromPlay) context.openPlay()
+                }) { Text(stringResource(if (fromPlay) R.string.update_open else R.string.close)) }
             },
-            dismissButton = { TextButton(onClick = { newer = null }) { Text(stringResource(R.string.not_now)) } },
+            dismissButton = if (fromPlay) {
+                { TextButton(onClick = { newer = null }) { Text(stringResource(R.string.not_now)) } }
+            } else {
+                null
+            },
         )
     }
     if (quitting) {
@@ -375,6 +437,17 @@ private fun lastText(last: Reading?) = when (last) {
 }
 
 @Composable
+private fun MapButton(@DrawableRes icon: Int, @StringRes label: Int, onClick: () -> Unit) {
+    FilledIconButton(
+        onClick = onClick,
+        modifier = Modifier.size(48.dp),
+        colors = IconButtonDefaults.filledIconButtonColors(MaterialTheme.colorScheme.surface, Color.White),
+    ) {
+        Icon(painterResource(icon), stringResource(label))
+    }
+}
+
+@Composable
 private fun Version() {
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
@@ -430,6 +503,7 @@ private fun SettingsDialog(
     onSearch: () -> Unit,
     share: Boolean,
     setShare: (Boolean) -> Unit,
+    latest: Latest?,
     onDismiss: () -> Unit,
 ) {
     val links = LocalUriHandler.current
@@ -471,6 +545,17 @@ private fun SettingsDialog(
                 }
                 Text(stringResource(R.string.share_off), style = MaterialTheme.typography.bodySmall)
                 TextButton(onClick = { links.openUri(PRIVACY_URL) }) { Text(stringResource(R.string.privacy)) }
+                HorizontalDivider()
+                Section(R.string.app_version)
+                Version()
+                Text(
+                    when {
+                        latest == null -> stringResource(R.string.update_unknown)
+                        latest.newer == null -> stringResource(R.string.update_none)
+                        else -> stringResource(R.string.update_available, latest.newer)
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                )
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) } },
@@ -515,7 +600,7 @@ private fun RadioDialog(onPick: (Radio) -> Unit, onDismiss: () -> Unit) {
     )
 }
 
-private class Coverage(val geoJson: String? = null, val counts: Counts = Counts())
+private class Coverage(val geoJson: String? = null, val area: Area? = null, val counts: Counts = Counts())
 
 /** The stored coverage, refreshed at most once a second while it changes. */
 private fun coverage(store: SampleStore) = flow {
@@ -523,7 +608,7 @@ private fun coverage(store: SampleStore) = flow {
     var last = 0L
     store.version.collect {
         last = store.addTo(grid, last)
-        emit(Coverage(grid.toGeoJson(), store.counts()))
+        emit(Coverage(grid.toGeoJson(), grid.covered(), store.counts()))
         delay(1_000)
     }
 }.flowOn(Dispatchers.IO)

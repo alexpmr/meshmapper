@@ -3,6 +3,8 @@ package com.pt2vhf.meshmapper
 import android.annotation.SuppressLint
 import android.content.Context
 import android.view.Gravity
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -14,13 +16,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.pt2vhf.meshmapper.core.Area
 import com.pt2vhf.meshmapper.core.Quality
 import org.maplibre.android.camera.CameraPosition
+import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.location.LocationComponentActivationOptions
 import org.maplibre.android.location.modes.CameraMode
 import org.maplibre.android.maps.MapLibreMap
@@ -35,6 +42,8 @@ private const val STYLE = "https://tiles.openfreemap.org/styles/liberty"
 private const val COVERAGE = "coverage"
 private const val FOLLOW_ZOOM = 14.0
 private const val FAR_ZOOM = 10.0
+private const val FRAME_MAX_ZOOM = 16.0
+private const val FRAME_MARGIN = 0.0004
 
 // Half the spacing of the readings kept, so that neighbours touch. It does not stand for how far the signal reaches.
 private const val SPOT_RADIUS_M = 27.5f
@@ -51,12 +60,39 @@ val Quality.color
         Quality.SILENT -> Color(0xFF64748B)
     }
 
+/** Moves the map from outside it. Does nothing until the map has loaded. */
+class MapCamera {
+    internal var map: MapLibreMap? = null
+
+    /** Shows the whole of [area], [padding] being the pixels to keep free at the left, top, right and bottom. */
+    fun frame(area: Area, padding: IntArray) {
+        val map = map ?: return
+        // The margin fits the spots on the edges, and gives a single spot a size.
+        val bounds = LatLngBounds.from(
+            area.north + FRAME_MARGIN,
+            area.east + FRAME_MARGIN,
+            area.south - FRAME_MARGIN,
+            area.west - FRAME_MARGIN,
+        )
+        val camera = map.getCameraForLatLngBounds(bounds, padding) ?: return
+        if (map.locationComponent.isLocationComponentActivated) map.locationComponent.cameraMode = CameraMode.NONE
+        val zoom = camera.zoom.coerceAtMost(FRAME_MAX_ZOOM)
+        map.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder(camera).zoom(zoom).build()))
+    }
+
+    /** Goes back to following the phone, after the map was moved by hand or by [frame]. */
+    fun follow() {
+        val location = map?.locationComponent?.takeIf { it.isLocationComponentActivated } ?: return
+        location.setCameraMode(CameraMode.TRACKING, 750L, FOLLOW_ZOOM, null, null, null)
+    }
+}
+
 /**
  * The map with the coverage spots in [geoJson], and the phone's position once [locate] allows it. It moves in close
  * when [hasFix] says the GPS has found the phone.
  */
 @Composable
-fun CoverageMap(geoJson: String?, locate: Boolean, hasFix: Boolean, modifier: Modifier = Modifier) {
+fun CoverageMap(camera: MapCamera, geoJson: String?, locate: Boolean, hasFix: Boolean, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val view = remember { MapView(context).apply { onCreate(null) } }
     var loaded by remember { mutableStateOf<Pair<MapLibreMap, Style>?>(null) }
@@ -85,8 +121,16 @@ fun CoverageMap(geoJson: String?, locate: Boolean, hasFix: Boolean, modifier: Mo
             map.setStyle(STYLE) { style ->
                 addCoverage(style)
                 loaded = map to style
+                camera.map = map
             }
         }
+    }
+    val density = LocalDensity.current
+    val top = WindowInsets.safeDrawing.getTop(density)
+    LaunchedEffect(loaded, top) {
+        val (map, _) = loaded ?: return@LaunchedEffect
+        val margin = with(density) { 12.dp.roundToPx() }
+        map.uiSettings.setCompassMargins(margin, top + margin, margin, margin)
     }
     LaunchedEffect(loaded, geoJson) {
         val (_, style) = loaded ?: return@LaunchedEffect

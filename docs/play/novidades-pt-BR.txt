@@ -1,2 +1,3 @@
-• Novo ícone, com um marcador de mapa e ondas de rádio.
-• O nome abaixo do ícone passa a ser Mesh Mapper.
+• Botão no mapa que enquadra toda a área coberta.
+• Botão que volta o mapa para a sua posição.
+• Aviso de versão nova mais confiável, com a situação também em Configurações.
