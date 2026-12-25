@@ -64,4 +64,11 @@ class SettingsTest {
         assertEquals(LogSetup(1, LoraSettings(9, "MEDIUM_FAST")), settings.logSetup(car.address))
         assertNull(settings.logSetup(home.address))
     }
+
+    @Test
+    fun `the options are off until turned on, and stay as they were left`() {
+        assertEquals(false, settings.darkMap.on.value)
+        settings.darkMap.set(true)
+        assertEquals(listOf(true, false, false, false), Settings(app).run { listOf(darkMap, screenOn, soundHeard, soundLost).map { it.on.value } })
+    }
 }

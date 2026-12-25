@@ -1,6 +1,6 @@
-• O mapa agora mostra também as áreas cobertas pelos outros colaboradores.
-• “Meu sinal”: a recepção agora e o histórico do dia.
-• “Minhas estatísticas”: área coberta, recepções e trajeto com sinal.
-• Botão no mapa que enquadra toda a área coberta.
-• Botão que volta o mapa para a sua posição.
-• Aviso de versão nova mais confiável, com a situação também em Configurações.
+• Histórico: cada recepção com hora e sinal. Toque para ver o lugar no mapa ou exporte em CSV.
+• Ruído de fundo estimado, agora e por hora, em “Meu sinal”.
+• Bateria do rádio e precisão do GPS na tela.
+• Mapa escuro e mapas para usar sem internet.
+• Opções: tela sempre ligada, som ao ouvir a rede e som ao perder o rádio.
+• Da 0.8.0: cobertura dos outros colaboradores no mapa, “Meu sinal” e “Minhas estatísticas”.

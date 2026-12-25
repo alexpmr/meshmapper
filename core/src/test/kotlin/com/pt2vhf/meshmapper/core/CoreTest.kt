@@ -6,8 +6,12 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.meshtastic.proto.Config.LoRaConfig
+import org.meshtastic.proto.Data
+import org.meshtastic.proto.DeviceMetrics
 import org.meshtastic.proto.MeshPacket
 import org.meshtastic.proto.MeshPacket.TransportMechanism
+import org.meshtastic.proto.PortNum
+import org.meshtastic.proto.Telemetry
 
 private const val NOW_S = 1_800_000_000L
 private const val NOW = NOW_S * 1000
@@ -259,8 +263,56 @@ class CoreTest {
         val heard = listOf(0L to 4f, 1L to 8f, 2 * hour to 20f).map { (time, margin) -> Heard(time, Signal(-90, 0f, margin, null)) }
         val hours = byHour(heard) { (it / hour).toInt() }
         assertEquals(24, hours.size)
-        assertEquals(listOf(HourSignal(2, 6f), null, HourSignal(1, 20f), null), hours.take(4))
+        assertEquals(listOf(2 to 6f, null, 1 to 20f, null), hours.take(4).map { it?.run { count to marginDb } })
+        assertEquals(-93f, hours[0]!!.noiseDbm!!, 0.05f)
         assertEquals(6f, recentMargin(heard, RECENT_MS))
         assertNull(recentMargin(heard, hour))
+    }
+
+    @Test
+    fun `a weak packet tells the noise around the radio`() {
+        // Far below the noise, almost all the power received is noise.
+        assertEquals(-105.4f, noiseUnder(Signal(-105, -10f, 7.5f, 0))!!, 0.05f)
+        assertEquals(-108.0f, noiseUnder(Signal(-105, 0f, 17.5f, 0))!!, 0.05f)
+        assertNull(noiseUnder(Signal(-40, 6f, 23.5f, 0)))
+
+        fun at(minutesAgo: Int, rssi: Int) = Heard(NOW - minutesAgo * 60_000L, Signal(rssi, -20f, 0f, 0))
+        val heard = listOf(at(90, -70), at(30, -112), at(20, -60), at(10, -111))
+        assertEquals(-111f, recentNoise(heard, NOW)!!, 0.1f)
+        assertNull(recentNoise(heard.take(1), NOW))
+        assertEquals(listOf(Noise.QUIET, Noise.MODERATE, Noise.LOUD), listOf(-100f, -95f, -89f).map(::noiseLevelOf))
+    }
+
+    @Test
+    fun `the radio's battery comes from its log or from its own telemetry`() {
+        assertEquals(Battery(85, false), batteryIn("Battery: usbPower=0, isCharging=0, batMv=4012, batPct=85\n"))
+        assertEquals(Battery(40, true), batteryIn("Battery: usbPower=1, isCharging=1, batMv=3800, batPct=40"))
+        assertNull(batteryIn("Received text msg from=0x1, msg=Battery: usbPower=0, isCharging=0, batMv=4012, batPct=85"))
+
+        fun telemetry(sender: Int, level: Int) = packet {
+            from = sender
+            val metrics = DeviceMetrics.Builder().battery_level(level).build()
+            decoded = Data.Builder().portnum(PortNum.TELEMETRY_APP)
+                .payload(Telemetry.ADAPTER.encodeByteString(Telemetry.Builder().device_metrics(metrics).build())).build()
+        }
+        assertEquals(Battery(62, false), batteryIn(telemetry(OWN, 62), OWN))
+        assertEquals(Battery(null, true), batteryIn(telemetry(OWN, 101), OWN))
+        assertNull(batteryIn(telemetry(OWN + 1, 62), OWN))
+        assertNull(batteryIn(packet(), OWN))
+    }
+
+    @Test
+    fun `an area takes four times the tiles at each zoom`() {
+        assertEquals(1L + 4 + 16, Area(-85.0, -180.0, 85.0, 180.0).tiles(2))
+        // One place is in a single tile at every zoom.
+        assertEquals(15L, Area(-15.8, -47.9, -15.8, -47.9).tiles(14))
+    }
+
+    @Test
+    fun `the exported line leaves out what is not known`() {
+        val sample = Sample(1_800_000_000_000, -15.79, -47.88, 8f, "LONG_FAST", Signal(-97, 5.25f, 22.75f, 2))
+        assertEquals("2027-01-15T08:00:00Z,-15.790000,-47.880000,8.0,LONG_FAST,-97,5.25,2\n", csvLine(sample))
+        assertEquals("2027-01-15T08:00:00Z,-15.790000,-47.880000,8.0,,,,\n", csvLine(sample.copy(preset = null, signal = null)))
+        assertEquals(csvLine(sample).count { it == ',' }, CSV_HEADER.count { it == ',' })
     }
 }

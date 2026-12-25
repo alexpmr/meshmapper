@@ -4,11 +4,14 @@ import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.floor
+import kotlin.math.ln
+import kotlin.math.tan
 
 enum class Quality { SILENT, WEAK, FAIR, STRONG }
 
 private const val CELL_LAT = 0.0005 // about 55 m
 private const val STRETCH_LAT = 0.005 // about 550 m
+private const val MERCATOR_MAX_LAT = 85.05
 private const val M_PER_DEGREE = 111_320.0
 private const val FAIR_MARGIN_DB = 5f
 private const val STRONG_MARGIN_DB = 12f
@@ -21,6 +24,17 @@ data class Area(val south: Double, val west: Double, val north: Double, val east
         maxOf(north, other.north),
         maxOf(east, other.east),
     )
+
+    /** How many map tiles cover it, from the whole world down to [maxZoom]. */
+    fun tiles(maxZoom: Int): Long = (0..maxZoom).sumOf { zoom ->
+        val across = 1L shl zoom
+        fun column(lon: Double) = floor((lon + 180) / 360 * across).toLong().coerceIn(0, across - 1)
+        fun row(lat: Double): Long {
+            val radians = lat.coerceIn(-MERCATOR_MAX_LAT, MERCATOR_MAX_LAT) * PI / 180
+            return floor((1 - ln(tan(radians) + 1 / cos(radians)) / PI) / 2 * across).toLong().coerceIn(0, across - 1)
+        }
+        (column(east) - column(west) + 1) * (row(south) - row(north) + 1)
+    }
 }
 
 /** A square of the ground, by its place in a grid of them. */

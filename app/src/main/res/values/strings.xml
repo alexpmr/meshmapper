@@ -108,6 +108,50 @@
     <string name="stats_private">Estes números ficam só neste celular.</string>
     <string name="legend_public">Com contorno: este celular · Sem contorno: mapa público</string>
 
+    <string name="noise">Ruído de fundo</string>
+    <string name="noise_now">Agora: %1$.0f dBm, %2$s</string>
+    <string name="noise_unknown">Ainda sem estimativa. Ela depende de um sinal mais fraco ouvido na última hora.</string>
+    <string name="noise_quiet">baixo</string>
+    <string name="noise_moderate">moderado</string>
+    <string name="noise_loud">alto</string>
+    <string name="noise_hour">%1$dh: %2$.0f dBm, %3$s</string>
+    <string name="noise_hour_none">%1$dh: sem estimativa</string>
+    <string name="noise_text">Estimativa tirada do RSSI e do SNR dos pacotes ouvidos. Quanto mais baixa a barra, melhor: com menos ruído, o rádio ouve mais longe.</string>
+
+    <string name="history">Histórico</string>
+    <string name="history_text">Toque em uma recepção para ver o lugar no mapa. Aqui ficam as %1$d mais recentes.</string>
+    <string name="history_none">Nenhuma recepção ainda.</string>
+    <string name="history_signal">RSSI %1$d dBm, SNR %2$.1f dB</string>
+    <string name="export">Exportar CSV</string>
+    <string name="exported">Arquivo salvo, com todas as medições deste celular.</string>
+    <string name="export_failed">Não foi possível salvar o arquivo.</string>
+
+    <string name="gps_accuracy">GPS: %1$.0f m</string>
+    <string name="battery">Bateria do rádio: %1$d%%</string>
+    <string name="battery_charging">Bateria do rádio: %1$d%%, carregando</string>
+    <string name="battery_external">Rádio com energia externa</string>
+
+    <string name="map">Mapa</string>
+    <string name="dark_map">Mapa escuro</string>
+    <string name="offline_text">Para ver o mapa sem internet, enquadre a região na tela e baixe antes de sair. O download vale para o mapa em uso, claro ou escuro. Os mapas são atualizados com frequência, então baixe de novo perto de cada viagem.</string>
+    <string name="offline_download">Baixar a região da tela</string>
+    <string name="offline_progress">Baixando o mapa: %1$d%%</string>
+    <string name="offline_starting">Preparando o download…</string>
+    <string name="offline_waiting">O download parou. Ele continua quando a internet voltar.</string>
+    <string name="offline_too_big">A região é grande demais. Aproxime o mapa e tente de novo.</string>
+    <string name="offline_failed">Não foi possível baixar o mapa. Tente de novo.</string>
+    <string name="offline_delete">Apagar mapas baixados</string>
+    <plurals name="offline_saved">
+        <item quantity="one">%1$d região baixada, %2$s. A mais antiga é de %3$s.</item>
+        <item quantity="many">%1$d de regiões baixadas, %2$s. A mais antiga é de %3$s.</item>
+        <item quantity="other">%1$d regiões baixadas, %2$s. A mais antiga é de %3$s.</item>
+    </plurals>
+    <string name="while_mapping">Durante o mapeamento</string>
+    <string name="screen_on">Manter a tela ligada</string>
+    <string name="sound_heard">Som ao ouvir a rede</string>
+    <string name="sound_lost">Som ao perder o rádio</string>
+    <string name="sound_text">Os sons usam o volume de mídia e tocam também com o app fora da tela.</string>
+
     <string name="channel_name">Mapeamento em andamento</string>
     <string name="version">Versão %1$s</string>
     <string name="trademark">Meshtastic® é marca registrada da Meshtastic LLC. Este app não é afiliado nem endossado pelo projeto Meshtastic.</string>

@@ -16,6 +16,20 @@ Depois do aceite, com o app na tela, o mapa também mostra as áreas do mapa pú
 
 "Meu sinal" mostra a média dos últimos 15 minutos e o sinal de cada hora de hoje. "Minhas estatísticas" soma a área coberta, as recepções e quanto do trajeto teve sinal: o app guarda, só no celular, os quadrados de cerca de 550 m por onde passou com o rádio escutando, e conta os que tiveram alguma recepção.
 
+O ruído de fundo, também em "Meu sinal", é uma estimativa: o RSSI de um pacote soma o sinal e o ruído, e o SNR diz a diferença entre eles. Só entram pacotes com SNR de até 5 dB, porque nos mais fortes o rádio deixa de medir bem essa diferença. Vale a mediana de cada hora. O firmware também mede o ruído, mas só a cada 15 minutos e com um app lendo os pacotes.
+
+## Histórico
+
+Lista as 300 recepções mais recentes; tocar em uma mostra o lugar no mapa. "Exportar CSV" salva todas as medições do celular, inclusive os lugares onde nada foi ouvido, em um arquivo que você escolhe. Nada disso é enviado.
+
+## Mapa escuro e sem internet
+
+Em Configurações, "Baixar a região da tela" guarda o mapa em uso, claro ou escuro, para funcionar sem internet. O [OpenFreeMap](https://openfreemap.org/tos/) permite até 3.000 blocos e 50 MB por download, e o app recusa regiões maiores. Um download interrompido pelo fechamento do app é descartado.
+
+## Durante o mapeamento
+
+Desligados até você escolher, em Configurações: manter a tela ligada, som ao ouvir a rede (no máximo um a cada 10 segundos) e som ao perder o rádio. A tela também mostra a precisão do GPS e a bateria do rádio, lida do registro ou da telemetria do próprio rádio.
+
 ## Botões sobre o mapa
 
 A engrenagem abre as Configurações. O botão de enquadrar mostra toda a área coberta, por este celular e pelo mapa público, e só aparece quando há cobertura; os lugares onde nada foi ouvido não contam. O de posição volta a acompanhar o celular.
@@ -59,3 +73,5 @@ Para instalar sem o Google Play, `./gradlew :app:assembleRelease -PsplitApks` ge
 - `app`: conexão com o rádio, GPS, banco local, envio e tela.
 
 Meshtastic® é marca registrada da Meshtastic LLC. Este app não é afiliado nem endossado pelo projeto Meshtastic.
+
+Alguns recursos foram inspirados no [MeshMapper](https://github.com/MeshMapper), que faz algo parecido para redes MeshCore. Nenhum código dele é usado aqui.

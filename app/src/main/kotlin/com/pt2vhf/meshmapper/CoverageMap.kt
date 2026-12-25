@@ -38,13 +38,19 @@ import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.layers.CircleLayer
 import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.sources.GeoJsonSource
+import org.maplibre.geojson.Feature
+import org.maplibre.geojson.FeatureCollection
+import org.maplibre.geojson.Point
 
-private const val STYLE = "https://tiles.openfreemap.org/styles/liberty"
+private const val LIGHT_STYLE = "https://tiles.openfreemap.org/styles/liberty"
+private const val DARK_STYLE = "https://tiles.openfreemap.org/styles/dark"
 private const val COVERAGE = "coverage"
 private const val PUBLIC = "public"
+private const val PICKED = "picked"
 private const val FOLLOW_ZOOM = 14.0
 private const val FAR_ZOOM = 10.0
 private const val FRAME_MAX_ZOOM = 16.0
+private const val PICKED_RADIUS_PX = 16f
 private const val FRAME_MARGIN = 0.0004
 
 // Half the spacing of the readings kept, so that neighbours touch. It does not stand for how far the signal reaches.
@@ -53,6 +59,9 @@ private const val SPOT_MIN_PX = 4f
 
 // A little over half an area at zoom 13, so that neighbours touch.
 private const val PUBLIC_MIN_PX = 7f
+
+/** Apart from the qualities, and visible on both maps. */
+private const val PICKED_COLOR = 0xFF2563EB.toInt()
 
 /** Screen pixels to a metre at the equator, at zoom 22. */
 private const val PX_PER_M_AT_22 = 53.59f
@@ -64,6 +73,8 @@ val Quality.color
         Quality.WEAK -> Color(0xFFDC2626)
         Quality.SILENT -> Color(0xFF64748B)
     }
+
+fun mapStyle(dark: Boolean) = if (dark) DARK_STYLE else LIGHT_STYLE
 
 /** Moves the map from outside it. Does nothing until the map has loaded. */
 class MapCamera {
@@ -80,6 +91,10 @@ class MapCamera {
     /** Everyone's coverage on screen, and the area it takes everywhere. */
     var publicGeoJson by mutableStateOf<String?>(null)
     var publicArea by mutableStateOf<Area?>(null)
+
+    /** The place that [show] marks. */
+    internal var picked by mutableStateOf<LatLng?>(null)
+        private set
 
     private fun look(map: MapLibreMap) {
         val bounds = map.projection.visibleRegion.latLngBounds
@@ -98,14 +113,28 @@ class MapCamera {
             area.west - FRAME_MARGIN,
         )
         val camera = map.getCameraForLatLngBounds(bounds, padding) ?: return
-        if (map.locationComponent.isLocationComponentActivated) map.locationComponent.cameraMode = CameraMode.NONE
+        stopFollowing(map)
+        picked = null
         val zoom = camera.zoom.coerceAtMost(FRAME_MAX_ZOOM)
         map.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder(camera).zoom(zoom).build()))
+    }
+
+    /** Moves to a place and marks it, until the map is framed or follows the phone again. */
+    fun show(lat: Double, lon: Double) {
+        val map = map ?: return
+        stopFollowing(map)
+        picked = LatLng(lat, lon)
+        map.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(lat, lon), FRAME_MAX_ZOOM))
+    }
+
+    private fun stopFollowing(map: MapLibreMap) {
+        if (map.locationComponent.isLocationComponentActivated) map.locationComponent.cameraMode = CameraMode.NONE
     }
 
     /** Goes back to following the phone, after the map was moved by hand or by [frame]. */
     fun follow() {
         val location = map?.locationComponent?.takeIf { it.isLocationComponentActivated } ?: return
+        picked = null
         location.setCameraMode(CameraMode.TRACKING, 750L, FOLLOW_ZOOM, null, null, null)
     }
 }
@@ -115,9 +144,17 @@ class MapCamera {
  * when [hasFix] says the GPS has found the phone.
  */
 @Composable
-fun CoverageMap(camera: MapCamera, geoJson: String?, locate: Boolean, hasFix: Boolean, modifier: Modifier = Modifier) {
+fun CoverageMap(
+    camera: MapCamera,
+    geoJson: String?,
+    dark: Boolean,
+    locate: Boolean,
+    hasFix: Boolean,
+    modifier: Modifier = Modifier,
+) {
     val context = LocalContext.current
     val view = remember { MapView(context).apply { onCreate(null) } }
+    var ready by remember { mutableStateOf<MapLibreMap?>(null) }
     var loaded by remember { mutableStateOf<Pair<MapLibreMap, Style>?>(null) }
 
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -141,11 +178,17 @@ fun CoverageMap(camera: MapCamera, geoJson: String?, locate: Boolean, hasFix: Bo
             // The settings button is at the other corner.
             map.uiSettings.compassGravity = Gravity.TOP or Gravity.START
             map.cameraPosition = CameraPosition.Builder().target(LatLng(-15.8, -47.9)).zoom(3.0).build()
-            map.setStyle(STYLE) { style ->
-                addCoverage(style)
-                loaded = map to style
-                camera.map = map
-            }
+            camera.map = map
+            ready = map
+        }
+    }
+    LaunchedEffect(ready, dark) {
+        val map = ready ?: return@LaunchedEffect
+        // The style being replaced can no longer be drawn on.
+        loaded = null
+        map.setStyle(mapStyle(dark)) { style ->
+            addCoverage(style)
+            loaded = map to style
         }
     }
     val density = LocalDensity.current
@@ -162,6 +205,11 @@ fun CoverageMap(camera: MapCamera, geoJson: String?, locate: Boolean, hasFix: Bo
     LaunchedEffect(loaded, camera.publicGeoJson) {
         val (_, style) = loaded ?: return@LaunchedEffect
         camera.publicGeoJson?.let { style.getSourceAs<GeoJsonSource>(PUBLIC)?.setGeoJson(it) }
+    }
+    LaunchedEffect(loaded, camera.picked) {
+        val (_, style) = loaded ?: return@LaunchedEffect
+        val places = camera.picked?.let { Feature.fromGeometry(Point.fromLngLat(it.longitude, it.latitude)) }
+        style.getSourceAs<GeoJsonSource>(PICKED)?.setGeoJson(FeatureCollection.fromFeatures(listOfNotNull(places)))
     }
     LaunchedEffect(loaded, locate) {
         val (map, style) = loaded ?: return@LaunchedEffect
@@ -217,10 +265,21 @@ private fun addCoverage(style: Style) {
             PropertyFactory.circleStrokeWidth(2f),
         ),
     )
+    style.addSource(GeoJsonSource(PICKED))
+    style.addLayer(
+        CircleLayer("picked-place", PICKED).withProperties(
+            PropertyFactory.circleOpacity(0f),
+            PropertyFactory.circleRadius(PICKED_RADIUS_PX),
+            PropertyFactory.circleStrokeColor(PICKED_COLOR),
+            PropertyFactory.circleStrokeWidth(4f),
+        ),
+    )
 }
 
 @SuppressLint("MissingPermission") // Called only once location is granted.
 private fun follow(context: Context, map: MapLibreMap, style: Style) {
+    // After a change of style, the position keeps being shown as it was.
+    if (map.locationComponent.isLocationComponentActivated) return
     map.locationComponent.apply {
         activateLocationComponent(LocationComponentActivationOptions.builder(context, style).build())
         isLocationComponentEnabled = true

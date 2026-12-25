@@ -2,14 +2,17 @@ package com.pt2vhf.meshmapper
 
 import android.content.ContentValues
 import android.content.Context
+import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import com.pt2vhf.meshmapper.core.CSV_HEADER
 import com.pt2vhf.meshmapper.core.Cell
 import com.pt2vhf.meshmapper.core.CoverageGrid
 import com.pt2vhf.meshmapper.core.Heard
 import com.pt2vhf.meshmapper.core.Sample
 import com.pt2vhf.meshmapper.core.Signal
 import com.pt2vhf.meshmapper.core.Stats
+import com.pt2vhf.meshmapper.core.csvLine
 import com.pt2vhf.meshmapper.core.stretchOf
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -78,22 +81,29 @@ class SampleStore(context: Context) : SQLiteOpenHelper(context, "samples.db", nu
 
     /** The oldest [limit] readings still to send, by id. */
     fun queued(limit: Int): Map<Long, Sample> = readableDatabase.rawQuery(
-        "SELECT id, time, lat, lon, acc, rssi, snr, margin, hops, preset FROM sample WHERE queued = 1 ORDER BY id LIMIT $limit",
+        "SELECT $COLUMNS FROM sample WHERE queued = 1 ORDER BY id LIMIT $limit",
         null,
-    ).use { c ->
-        buildMap {
-            while (c.moveToNext()) {
-                put(
-                    c.getLong(0),
-                    Sample(
-                        c.getLong(1), c.getDouble(2), c.getDouble(3), c.getFloat(4), c.getString(9),
-                        if (c.isNull(5)) null
-                        else Signal(c.getInt(5), c.getFloat(6), c.getFloat(7), if (c.isNull(8)) null else c.getInt(8)),
-                    ),
-                )
-            }
+    ).use { c -> buildMap { while (c.moveToNext()) put(c.getLong(0), c.sample()) } }
+
+    /** The latest [limit] receptions by id, the newest first. */
+    fun latest(limit: Int): Map<Long, Sample> = readableDatabase.rawQuery(
+        "SELECT $COLUMNS FROM sample WHERE rssi IS NOT NULL ORDER BY id DESC LIMIT $limit",
+        null,
+    ).use { c -> buildMap { while (c.moveToNext()) put(c.getLong(0), c.sample()) } }
+
+    /** Writes every reading as a table, the oldest first. */
+    fun writeCsv(out: Appendable) {
+        out.append(CSV_HEADER)
+        readableDatabase.rawQuery("SELECT $COLUMNS FROM sample ORDER BY id", null).use { c ->
+            while (c.moveToNext()) out.append(csvLine(c.sample()))
         }
     }
+
+    /** The reading in the current row, read by [COLUMNS]. */
+    private fun Cursor.sample() = Sample(
+        getLong(1), getDouble(2), getDouble(3), getFloat(4), getString(9),
+        if (isNull(5)) null else Signal(getInt(5), getFloat(6), getFloat(7), if (isNull(8)) null else getInt(8)),
+    )
 
     /** Takes queued readings up to [lastId] out of the queue; with the default, all of them. */
     fun unqueue(lastId: Long = Long.MAX_VALUE) {
@@ -156,6 +166,10 @@ class SampleStore(context: Context) : SQLiteOpenHelper(context, "samples.db", nu
     }
 
     private fun changed() = synchronized(_version) { _version.value++ }
+
+    private companion object {
+        const val COLUMNS = "id, time, lat, lon, acc, rssi, snr, margin, hops, preset"
+    }
 }
 
 /** [total] counts packets heard; [queued] also has the places where nothing was. */

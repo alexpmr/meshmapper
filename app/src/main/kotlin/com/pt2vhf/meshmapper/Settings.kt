@@ -1,6 +1,7 @@
 package com.pt2vhf.meshmapper
 
 import android.content.Context
+import android.content.SharedPreferences
 import androidx.core.content.edit
 import com.pt2vhf.meshmapper.core.LoraSettings
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -9,6 +10,17 @@ import kotlinx.coroutines.flow.asStateFlow
 import java.util.UUID
 
 data class Radio(val address: String, val name: String?)
+
+/** Something that stays off until the person turns it on. */
+class Option(private val prefs: SharedPreferences, private val key: String) {
+    private val _on = MutableStateFlow(prefs.getBoolean(key, false))
+    val on: StateFlow<Boolean> = _on.asStateFlow()
+
+    fun set(on: Boolean) {
+        prefs.edit { putBoolean(key, on) }
+        _on.value = on
+    }
+}
 
 class Settings(context: Context) {
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
@@ -35,6 +47,11 @@ class Settings(context: Context) {
 
     /** Whether the person has accepted what the app collects and what it changes on the radio. */
     val accepted: StateFlow<Boolean> = _accepted.asStateFlow()
+
+    val darkMap = Option(prefs, "dark_map")
+    val screenOn = Option(prefs, "screen_on")
+    val soundHeard = Option(prefs, "sound_heard")
+    val soundLost = Option(prefs, "sound_lost")
 
     /** Random, and tied to nothing but this installation. */
     val installId: String

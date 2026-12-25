@@ -2,9 +2,11 @@ package com.pt2vhf.meshmapper
 
 import android.database.sqlite.SQLiteDatabase
 import androidx.test.core.app.ApplicationProvider
+import com.pt2vhf.meshmapper.core.CSV_HEADER
 import com.pt2vhf.meshmapper.core.CoverageGrid
 import com.pt2vhf.meshmapper.core.Sample
 import com.pt2vhf.meshmapper.core.Signal
+import com.pt2vhf.meshmapper.core.csvLine
 import com.pt2vhf.meshmapper.core.stretchOf
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -83,5 +85,15 @@ class SampleStoreTest {
         assertEquals(listOf(2, 1, 1, 3, 1), stats.run { listOf(receptions, direct, repeated, stretches, heardStretches) })
         assertEquals(listOf(heard.signal, near.signal), app.store.heardSince(heard.timeMillis).map { it.signal })
         assertEquals(0, app.store.heardSince(heard.timeMillis + 1).size)
+    }
+
+    @Test
+    fun `the history has the latest receptions first, and the table has everything`() {
+        val silent = heard.copy(timeMillis = heard.timeMillis + 1, signal = null)
+        val later = heard.copy(timeMillis = heard.timeMillis + 2)
+        for (sample in listOf(heard, silent, later)) app.store.add(sample, queue = false)
+        assertEquals(listOf(later, heard), app.store.latest(10).values.toList())
+        assertEquals(listOf(later), app.store.latest(1).values.toList())
+        assertEquals(CSV_HEADER + listOf(heard, silent, later).joinToString("", transform = ::csvLine), buildString { app.store.writeCsv(this) })
     }
 }

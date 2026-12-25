@@ -54,6 +54,16 @@ P
     sleep 8
 }
 
+scroll() {
+    adb shell input swipe 540 1500 540 1000 600
+    sleep 2
+}
+
+screen_has() {
+    adb shell uiautomator dump /sdcard/ui.xml && adb pull /sdcard/ui.xml smoke/ui.xml
+    grep -q "$1" smoke/ui.xml || { echo "$1 is not on screen"; grep -o 'text="[^"]*"' smoke/ui.xml; exit 1; }
+}
+
 check_recording() {
     adb wait-for-device
     adb exec-out screencap -p > "smoke/$1.png"
@@ -98,9 +108,27 @@ tap 'Fechar'
 tap 'Minhas estatísticas'
 adb exec-out screencap -p > smoke/stats.png
 tap 'Fechar'
+tap 'Histórico'
+adb exec-out screencap -p > smoke/history.png
+tap 'RSSI -110 dBm, SNR -5.0 dB'
+adb exec-out screencap -p > smoke/picked.png
+# Close to the phone, so that the region to download below is small.
+tap 'Minha posição'
 tap 'Configurações'
 adb exec-out screencap -p > smoke/settings.png
+tap 'Mapa escuro'
+scroll
+tap 'Baixar a região da tela'
+sleep 45
+adb exec-out screencap -p > smoke/offline.png
+screen_has '1 região baixada'
+scroll
+tap 'Manter a tela ligada'
+tap 'Som ao ouvir a rede'
+adb exec-out screencap -p > smoke/options.png
 tap 'Fechar'
+adb exec-out screencap -p > smoke/dark.png
+adb shell dumpsys window | grep -q 'KEEP_SCREEN_ON'
 
 # Changing the radio while recording goes on with the other one.
 tap 'Configurações'

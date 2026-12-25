@@ -17,6 +17,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.location.LocationListenerCompat
 import androidx.core.location.LocationManagerCompat
 import androidx.core.location.LocationRequestCompat
+import com.pt2vhf.meshmapper.core.Battery
 import com.pt2vhf.meshmapper.core.CONNECT_SETTLE_MS
 import com.pt2vhf.meshmapper.core.CUSTOM_PRESET
 import com.pt2vhf.meshmapper.core.Cell
@@ -25,6 +26,7 @@ import com.pt2vhf.meshmapper.core.LoraSettings
 import com.pt2vhf.meshmapper.core.Reading
 import com.pt2vhf.meshmapper.core.Sample
 import com.pt2vhf.meshmapper.core.SilenceWatch
+import com.pt2vhf.meshmapper.core.batteryIn
 import com.pt2vhf.meshmapper.core.presetSetIn
 import com.pt2vhf.meshmapper.core.readingOf
 import com.pt2vhf.meshmapper.core.receptionIn
@@ -63,6 +65,10 @@ data class RecorderState(
     val hasFix: Boolean = false,
     /** The latest packet from another radio since the recording began; null when none has come. */
     val last: Reading? = null,
+    /** Of the latest GPS fix, in metres. */
+    val accuracyM: Float? = null,
+    /** The connected radio's; null until it tells. */
+    val battery: Battery? = null,
 ) {
     val running get() = phase != Phase.IDLE && phase != Phase.FAILED
 }
@@ -72,6 +78,7 @@ class RecorderService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var job: Job? = null
     private val silence = SilenceWatch()
+    private val sounds = Sounds()
 
     /** The LoRa settings in use while the radio is known to be listening, for judging a silence; null otherwise. */
     @Volatile
@@ -115,6 +122,7 @@ class RecorderService : Service() {
 
     override fun onDestroy() {
         scope.cancel()
+        sounds.close()
         _state.update { if (it.phase == Phase.FAILED) it else RecorderState() }
         super.onDestroy()
     }
@@ -125,7 +133,7 @@ class RecorderService : Service() {
             var passing: Cell? = null
             fixes().collect { new ->
                 fix.value = new
-                _state.update { it.copy(hasFix = new.isPrecise) }
+                _state.update { it.copy(hasFix = new.isPrecise, accuracyM = new.accuracyM) }
                 val lora = listening?.takeIf { SystemClock.elapsedRealtime() < it.until }?.lora
                 val stretch = stretchOf(new.lat, new.lon)
                 if (lora != null && new.isPrecise && stretch != passing) {
@@ -163,7 +171,12 @@ class RecorderService : Service() {
         }
     }
 
-    private fun onPhase(phase: Phase) = _state.update { it.copy(phase = phase) }
+    private fun onPhase(phase: Phase) {
+        val lost = _state.value.phase == Phase.CONNECTED && phase == Phase.RECONNECTING
+        // The next radio has a battery of its own.
+        _state.update { it.copy(phase = phase, battery = it.battery.takeIf { phase == Phase.CONNECTED || phase == Phase.RECONNECTING }) }
+        if (lost && (application as MapperApp).settings.soundLost.on.value) sounds.lost()
+    }
 
     /**
      * Follows the radio's log where it can, because every connected app gets the whole log, so it works with or without
@@ -191,6 +204,7 @@ class RecorderService : Service() {
                         current = current.copy(lora = it)
                         settings.setLogSetup(address, current)
                     }
+                    batteryIn(line)?.let(::onBattery)
                     receptionIn(line, System.currentTimeMillis())?.let { keep(it, current.ownNode, current.lora, fix.value) }
                 }
             } catch (e: SilentLogException) {
@@ -249,17 +263,22 @@ class RecorderService : Service() {
     private suspend fun keep(message: FromRadio, client: RadioClient, connectedAt: Long?, fix: Fix?) {
         val packet = message.packet ?: return
         val config = client.configBundle.value ?: return
+        batteryIn(packet, config.myInfo.my_node_num)?.let(::onBattery)
         if (connectedAt == null || SystemClock.elapsedRealtime() - connectedAt < CONNECT_SETTLE_MS) return
         val lora = config.configs.firstNotNullOfOrNull { it.lora }.settings()
         keep(packet, config.myInfo.my_node_num, lora, fix)
     }
+
+    private fun onBattery(battery: Battery) = _state.update { it.copy(battery = battery) }
 
     private suspend fun keep(packet: MeshPacket, ownNode: Int, lora: LoraSettings, fix: Fix?) {
         if ((packet.rx_rssi ?: 0) != 0) silence.onReception()
         val reading = readingOf(packet, ownNode, lora, fix, System.currentTimeMillis())
         if (reading == Reading.NotHeard) return
         _state.update { it.copy(last = reading) }
-        if (reading is Reading.Placed) store(reading.sample)
+        if (reading !is Reading.Placed) return
+        if ((application as MapperApp).settings.soundHeard.on.value) sounds.heard()
+        store(reading.sample)
     }
 
     private suspend fun store(sample: Sample) {

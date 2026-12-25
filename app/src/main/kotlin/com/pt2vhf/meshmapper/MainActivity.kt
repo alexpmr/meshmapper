@@ -28,6 +28,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -42,7 +43,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -54,11 +54,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -73,6 +73,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -135,10 +136,11 @@ class MainActivity : ComponentActivity() {
         val starting = !RecorderService.state.value.running
         setContent {
             var splash by rememberSaveable { mutableStateOf(starting) }
-            LaunchedEffect(splash) {
-                // The map is always light, and the opening screen and the panel dark, whatever the phone's theme.
+            val darkMap by app.settings.darkMap.on.collectAsStateWithLifecycle()
+            LaunchedEffect(splash, darkMap) {
+                // The map is as dark as the person chose, and the opening screen and the panel dark, whatever the phone's theme.
                 enableEdgeToEdge(
-                    if (splash) SystemBarStyle.dark(TRANSPARENT) else SystemBarStyle.light(TRANSPARENT, TRANSPARENT),
+                    if (splash || darkMap) SystemBarStyle.dark(TRANSPARENT) else SystemBarStyle.light(TRANSPARENT, TRANSPARENT),
                     SystemBarStyle.dark(TRANSPARENT),
                 )
             }
@@ -169,7 +171,7 @@ class MainActivity : ComponentActivity() {
 /** What the person accepts before the first use, in this order. Google Play wants the location one on its own. */
 private enum class Notice { RADIO, LOCATION }
 
-private enum class Insight { SIGNAL, STATS }
+private enum class Insight { SIGNAL, STATS, HISTORY }
 
 /** What to open once the permissions are granted. */
 private enum class Next { RADIOS, RECORD }
@@ -241,6 +243,13 @@ private fun MainScreen(app: MapperApp, covered: Boolean, setShare: (Boolean) -> 
             newer = found.newer
         }
     }
+    val darkMap by app.settings.darkMap.on.collectAsStateWithLifecycle()
+    val screenOn by app.settings.screenOn.on.collectAsStateWithLifecycle()
+    val window = LocalView.current
+    DisposableEffect(screenOn && recorder.running) {
+        window.keepScreenOn = screenOn && recorder.running
+        onDispose { window.keepScreenOn = false }
+    }
     val camera = remember { MapCamera() }
     // The place on screen is often where the phone is, so nothing is asked before the notice is accepted.
     LaunchedEffect(accepted) {
@@ -253,7 +262,7 @@ private fun MainScreen(app: MapperApp, covered: Boolean, setShare: (Boolean) -> 
 
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            CoverageMap(camera, coverage.geoJson, located, recorder.hasFix, Modifier.fillMaxSize())
+            CoverageMap(camera, coverage.geoJson, darkMap, located, recorder.hasFix, Modifier.fillMaxSize())
             Column(
                 Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -290,6 +299,7 @@ private fun MainScreen(app: MapperApp, covered: Boolean, setShare: (Boolean) -> 
             }
             Text(statusText(recorder), style = MaterialTheme.typography.titleMedium)
             Text(stringResource(R.string.counts, coverage.counts.total, coverage.counts.queued))
+            conditionsText(recorder)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             if (recorder.phase == Phase.CONNECTED || recorder.last != null) Text(lastText(recorder.last))
             when {
                 recorder.running -> Button(onClick = { RecorderService.stop(context) }) {
@@ -300,9 +310,11 @@ private fun MainScreen(app: MapperApp, covered: Boolean, setShare: (Boolean) -> 
 
                 else -> Button(onClick = { request(Next.RECORD) }) { Text(stringResource(R.string.start)) }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Three buttons do not fit side by side on a narrow phone or with large text.
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { insight = Insight.SIGNAL }) { Text(stringResource(R.string.my_signal)) }
                 OutlinedButton(onClick = { insight = Insight.STATS }) { Text(stringResource(R.string.my_stats)) }
+                OutlinedButton(onClick = { insight = Insight.HISTORY }) { Text(stringResource(R.string.history)) }
             }
             Text(radio?.let { it.name ?: it.address }.orEmpty(), style = MaterialTheme.typography.bodySmall)
             Version()
@@ -349,6 +361,14 @@ private fun MainScreen(app: MapperApp, covered: Boolean, setShare: (Boolean) -> 
     when (insight) {
         Insight.SIGNAL -> SignalDialog(app.store) { insight = null }
         Insight.STATS -> StatsDialog(app.store) { insight = null }
+        Insight.HISTORY -> HistoryDialog(
+            app.store,
+            onShow = {
+                insight = null
+                camera.show(it.lat, it.lon)
+            },
+            onDismiss = { insight = null },
+        )
         null -> Unit
     }
     if (configuring) {
@@ -375,6 +395,7 @@ private fun MainScreen(app: MapperApp, covered: Boolean, setShare: (Boolean) -> 
             share = share,
             setShare = setShare,
             latest = latest,
+            options = { Options(app, camera) },
             onDismiss = { configuring = false },
         )
     }
@@ -439,15 +460,24 @@ private fun statusText(state: RecorderState) = stringResource(
     },
 )
 
+/** How well the phone knows where it is and how much battery the radio has, as far as they are known. */
+@Composable
+private fun conditionsText(state: RecorderState): String? = listOfNotNull(
+    state.accuracyM?.let { stringResource(R.string.gps_accuracy, it) },
+    state.battery?.let { battery ->
+        val percent = battery.percent
+        when {
+            percent == null -> stringResource(R.string.battery_external)
+            battery.charging -> stringResource(R.string.battery_charging, percent)
+            else -> stringResource(R.string.battery, percent)
+        }
+    },
+).joinToString(" · ").ifEmpty { null }
+
 @Composable
 private fun lastText(last: Reading?) = when (last) {
     is Reading.Placed -> last.sample.signal?.let { signal ->
-        val path = when (signal.hops) {
-            null -> ""
-            0 -> stringResource(R.string.path_direct)
-            else -> stringResource(R.string.path_repeated)
-        }
-        stringResource(R.string.last_heard, signal.rssi, signal.snr) + path
+        stringResource(R.string.last_heard, signal.rssi, signal.snr) + pathText(signal.hops)
     }.orEmpty()
     Reading.FromInternet -> stringResource(R.string.last_from_internet)
     Reading.Old -> stringResource(R.string.last_old)
@@ -524,6 +554,7 @@ private fun SettingsDialog(
     share: Boolean,
     setShare: (Boolean) -> Unit,
     latest: Latest?,
+    options: @Composable () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val links = LocalUriHandler.current
@@ -556,15 +587,11 @@ private fun SettingsDialog(
                 TextButton(onClick = onSearch) { Text(stringResource(R.string.search_radio)) }
                 HorizontalDivider()
                 Section(R.string.public_map)
-                Row(
-                    Modifier.fillMaxWidth().toggleable(share, role = Role.Switch, onValueChange = setShare).padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(stringResource(R.string.share), Modifier.weight(1f))
-                    Switch(checked = share, onCheckedChange = null)
-                }
+                SwitchRow(R.string.share, share, setShare)
                 Text(stringResource(R.string.share_off), style = MaterialTheme.typography.bodySmall)
                 TextButton(onClick = { links.openUri(PRIVACY_URL) }) { Text(stringResource(R.string.privacy)) }
+                HorizontalDivider()
+                options()
                 HorizontalDivider()
                 Section(R.string.app_version)
                 Version()

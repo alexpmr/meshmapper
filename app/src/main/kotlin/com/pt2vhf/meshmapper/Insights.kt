@@ -38,11 +38,14 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pt2vhf.meshmapper.core.Heard
 import com.pt2vhf.meshmapper.core.HourSignal
+import com.pt2vhf.meshmapper.core.Noise
 import com.pt2vhf.meshmapper.core.Quality
 import com.pt2vhf.meshmapper.core.Stats
 import com.pt2vhf.meshmapper.core.byHour
+import com.pt2vhf.meshmapper.core.noiseLevelOf
 import com.pt2vhf.meshmapper.core.qualityOf
 import com.pt2vhf.meshmapper.core.recentMargin
+import com.pt2vhf.meshmapper.core.recentNoise
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -58,10 +61,14 @@ import java.time.ZoneId
 private const val FULL_MARGIN_DB = 25f
 private const val MIN_BAR = 0.06f
 
+// What the noise chart spans, in dBm: a quiet place in the country, and one where little is heard.
+private const val NOISE_FLOOR_DBM = -120f
+private const val NOISE_TOP_DBM = -80f
+
 private class Today(val now: Long, val heard: List<Heard>)
 
 /** What [read] gives, again whenever the readings change, and at least twice a minute because time passes too. */
-private fun <T> SampleStore.watch(read: SampleStore.() -> T): Flow<T> = flow {
+fun <T> SampleStore.watch(read: SampleStore.() -> T): Flow<T> = flow {
     while (true) {
         val seen = version.value
         emit(read())
@@ -96,32 +103,81 @@ fun SignalDialog(store: SampleStore, onDismiss: () -> Unit) {
         if (shown.heard.isEmpty()) {
             Text(stringResource(R.string.signal_today_none))
         } else {
-            DayChart(byHour(shown.heard) { Instant.ofEpochMilli(it).atZone(zone).hour })
+            val hours = byHour(shown.heard) { Instant.ofEpochMilli(it).atZone(zone).hour }
+            DayChart(
+                hours.mapIndexed { hour, signal ->
+                    Bar(signal?.let { it.marginDb / FULL_MARGIN_DB }, qualityOf(signal?.marginDb).color, describe(hour, signal))
+                },
+            )
+            Text(stringResource(R.string.signal_chart_text), style = MaterialTheme.typography.bodySmall)
+            HorizontalDivider()
+            Section(R.string.noise)
+            NoiseText(hours, recentNoise(shown.heard, shown.now))
         }
     }
 }
 
-/** The taller the bar, the better the average signal of that hour. */
 @Composable
-private fun DayChart(hours: List<HourSignal?>) {
+private fun NoiseText(hours: List<HourSignal?>, now: Float?) {
+    if (now == null) {
+        Text(stringResource(R.string.noise_unknown))
+    } else {
+        Text(stringResource(R.string.noise_now, now, stringResource(noiseLevelOf(now).label)))
+    }
+    if (hours.any { it?.noiseDbm != null }) {
+        DayChart(
+            hours.mapIndexed { hour, signal ->
+                val dbm = signal?.noiseDbm
+                if (dbm == null) {
+                    Bar(null, Color.Transparent, stringResource(R.string.noise_hour_none, hour))
+                } else {
+                    val level = noiseLevelOf(dbm)
+                    val height = (dbm - NOISE_FLOOR_DBM) / (NOISE_TOP_DBM - NOISE_FLOOR_DBM)
+                    Bar(height, level.color, stringResource(R.string.noise_hour, hour, dbm, stringResource(level.label)))
+                }
+            },
+        )
+    }
+    Text(stringResource(R.string.noise_text), style = MaterialTheme.typography.bodySmall)
+}
+
+private val Noise.label
+    @StringRes get() = when (this) {
+        Noise.QUIET -> R.string.noise_quiet
+        Noise.MODERATE -> R.string.noise_moderate
+        Noise.LOUD -> R.string.noise_loud
+    }
+
+private val Noise.color
+    get() = when (this) {
+        Noise.QUIET -> Quality.STRONG.color
+        Noise.MODERATE -> Quality.FAIR.color
+        Noise.LOUD -> Quality.WEAK.color
+    }
+
+/** An hour of the chart. [height] goes from 0 to 1, and is null when there is nothing to show. */
+private class Bar(val height: Float?, val color: Color, val text: String)
+
+/** A bar for each hour of the day, with the text of one of them under it. */
+@Composable
+private fun DayChart(bars: List<Bar>) {
     var picked by rememberSaveable { mutableStateOf<Int?>(null) }
-    // Until one is picked, the latest hour with a reception is described.
-    val hour = picked ?: hours.indexOfLast { it != null }
-    val descriptions = hours.mapIndexed { index, signal -> describe(index, signal) }
+    // Until one is picked, the latest hour with a bar is described.
+    val hour = picked ?: bars.indexOfLast { it.height != null }
     Row(Modifier.fillMaxWidth().height(96.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-        hours.forEachIndexed { index, signal ->
+        bars.forEachIndexed { index, bar ->
             Box(
                 Modifier.weight(1f).fillMaxHeight()
                     .background(if (index == hour) Color.White.copy(alpha = 0.12f) else Color.Transparent)
                     .clickable { picked = index }
-                    .semantics { contentDescription = descriptions[index] },
+                    .semantics { contentDescription = bar.text },
                 contentAlignment = Alignment.BottomCenter,
             ) {
-                if (signal != null) {
+                if (bar.height != null) {
                     Box(
                         Modifier.fillMaxWidth()
-                            .fillMaxHeight((signal.marginDb / FULL_MARGIN_DB).coerceIn(MIN_BAR, 1f))
-                            .background(qualityOf(signal.marginDb).color, RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)),
+                            .fillMaxHeight(bar.height.coerceIn(MIN_BAR, 1f))
+                            .background(bar.color, RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)),
                     )
                 }
             }
@@ -133,8 +189,7 @@ private fun DayChart(hours: List<HourSignal?>) {
             Text(stringResource(R.string.hour, label), Modifier.weight(1f), style = MaterialTheme.typography.labelSmall)
         }
     }
-    Text(descriptions[hour])
-    Text(stringResource(R.string.signal_chart_text), style = MaterialTheme.typography.bodySmall)
+    Text(bars[hour].text)
 }
 
 @Composable
