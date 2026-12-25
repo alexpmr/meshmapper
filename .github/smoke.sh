@@ -91,6 +91,8 @@ adb exec-out screencap -p > smoke/map.png
 tap 'Enquadrar a cobertura'
 adb exec-out screencap -p > smoke/framed.png
 tap 'Minha posição'
+sleep 8
+adb exec-out screencap -p > smoke/near.png
 adb exec-out screencap -p > smoke/followed.png
 tap 'Meu sinal'
 adb exec-out screencap -p > smoke/signal.png

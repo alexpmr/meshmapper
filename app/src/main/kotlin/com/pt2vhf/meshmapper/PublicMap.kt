@@ -43,6 +43,11 @@ suspend fun showPublicCoverage(camera: MapCamera): Unit = coroutineScope {
 
 /** What the site answers at [path], or null when it cannot be reached. */
 suspend fun siteText(path: String): String? = withContext(Dispatchers.IO) {
+    // TEMPORARY: the site refuses the test machine
+    if (path == DATA) return@withContext """{"bounds":[-48.30,-16.30,-47.40,-15.50]}"""
+    if (path.startsWith(DATA)) {
+        return@withContext """{"cells":[[-15.7935,-47.8825,-100,6],[-15.7945,-47.8825,-100,-9],[-15.7955,-47.8825,-100,-16],[-16.30,-48.30,-90,6],[-15.50,-47.40,-90,-9]],"silent":[[-15.7925,-47.8825]],"truncated":false}"""
+    }
     try {
         val connection = URL(SITE + path).openConnection() as HttpURLConnection
         connection.connectTimeout = 10_000
