@@ -14,6 +14,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -33,7 +34,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
@@ -94,11 +95,10 @@ import com.pt2vhf.meshmapper.core.Quality
 import com.pt2vhf.meshmapper.core.Reading
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.launch
-import org.meshtastic.sdk.transport.ble.BleScanner
 
 private const val CHECK_AGAIN_MS = 12 * 60 * 60_000L
 private const val CHECK_RETRY_MS = 60_000L
@@ -230,6 +230,19 @@ private fun MainScreen(app: MapperApp, covered: Boolean, setShare: (Boolean) -> 
         lifecycle.withResumed { if (ready && !recorder.running) RecorderService.start(context) }
         autoStarted = true
     }
+    val cabled = remember { HashMap<String, Long>() }
+    LaunchedEffect(accepted) {
+        if (!accepted) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            context.watchCable(cabled) { plugged ->
+                val current = app.settings.radio.value
+                if (plugged.address == current?.address && RecorderService.state.value.running) return@watchCable
+                choosing = false
+                app.settings.setRadio(plugged)
+                request(Next.RECORD)
+            }
+        }
+    }
     LaunchedEffect(Unit) {
         // A recording can keep the app open for days, so opening counts every time it comes back to the screen.
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -323,7 +336,12 @@ private fun MainScreen(app: MapperApp, covered: Boolean, setShare: (Boolean) -> 
                 OutlinedButton(onClick = { insight = Insight.STATS }) { Text(stringResource(R.string.my_stats)) }
                 OutlinedButton(onClick = { insight = Insight.HISTORY }) { Text(stringResource(R.string.history)) }
             }
-            Text(radio?.let { it.name ?: it.address }.orEmpty(), style = MaterialTheme.typography.bodySmall)
+            radio?.let { chosen ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(chosen.name ?: chosen.address, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = { request(Next.RADIOS) }) { Text(stringResource(R.string.change_radio)) }
+                }
+            }
             Version()
             Text(stringResource(R.string.trademark), style = MaterialTheme.typography.labelSmall)
         }
@@ -640,8 +658,20 @@ private fun RadioDialog(onPick: (Radio) -> Unit, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val found = remember { mutableStateMapOf<String, FoundRadio>() }
     var failed by remember { mutableStateOf(false) }
+    var unknown by remember { mutableStateOf(emptyList<String>()) }
+    val around = remember { mutableStateMapOf<String, Unit>() }
     LaunchedEffect(Unit) {
-        BleScanner.scan().catch { failed = true }.collect { radio ->
+        // Android refuses a scan for a while after several in a row, and Bluetooth may be turned on later.
+        val scan = scanAround().retryWhen { cause, _ ->
+            Log.i("Radios", "The scan stopped", cause)
+            failed = true
+            delay(5_000)
+            true
+        }
+        scan.collect { heard ->
+            failed = false
+            around[heard.address] = Unit
+            val radio = heard.radio ?: return@collect
             // Some advertisements leave the name out; keep the one already seen.
             val name = radio.name ?: found[radio.address]?.radio?.name
             found[radio.address] = FoundRadio(Radio(radio.address, name), Link.NEARBY)
@@ -651,8 +681,11 @@ private fun RadioDialog(onPick: (Radio) -> Unit, onDismiss: () -> Unit) {
         while (true) {
             for (radio in context.radiosOfThisPhone()) {
                 // One heard in the scan is free, unless some app has connected to it since.
-                if (radio.link == Link.IN_USE || radio.link == Link.CABLE || found[radio.radio.address]?.link != Link.NEARBY) found[radio.radio.address] = radio
+                if (radio.link != Link.PAIRED || found[radio.radio.address]?.link != Link.NEARBY) found[radio.radio.address] = radio
             }
+            val plugged = context.usbRadios().map { it.address }
+            found.keys.filter { isUsbAddress(it) && it !in plugged }.forEach(found::remove)
+            unknown = context.unknownUsbDevices()
             delay(2_000)
         }
     }
@@ -661,23 +694,35 @@ private fun RadioDialog(onPick: (Radio) -> Unit, onDismiss: () -> Unit) {
         title = { Text(stringResource(R.string.choose_radio)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(stringResource(if (failed) R.string.scan_failed else R.string.scanning))
-                LazyColumn(Modifier.heightIn(max = 240.dp)) {
-                    items(found.values.sortedBy { it.radio.address }, key = { it.radio.address }) { (radio, link) ->
+                Text(if (failed) stringResource(R.string.scan_failed) else stringResource(R.string.scanning, around.size, found.values.count { it.link == Link.NEARBY }))
+                val list = rememberLazyListState()
+                LazyColumn(Modifier.weight(1f, fill = false), list) {
+                    items(found.values.inOrder(), key = { it.radio.address }) { (radio, link) ->
                         Column(Modifier.fillMaxWidth().clickable { onPick(radio) }.padding(vertical = 12.dp)) {
                             Text(radio.name ?: stringResource(R.string.unnamed_radio))
                             Text(radio.address, style = MaterialTheme.typography.bodySmall)
                             when (link) {
-                                Link.NEARBY -> null
+                                Link.NEARBY -> R.string.radio_nearby
                                 Link.PAIRED -> R.string.radio_paired
                                 Link.IN_USE -> R.string.radio_in_use
                                 Link.CABLE -> R.string.radio_cable
-                            }?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall) }
+                            }.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall) }
+                        }
+                    }
+                    item {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            val cable = when {
+                                unknown.isNotEmpty() -> stringResource(R.string.usb_unknown, unknown.joinToString())
+                                found.values.none { it.link == Link.CABLE } -> stringResource(R.string.usb_none)
+                                else -> null
+                            }
+                            for (hint in listOfNotNull(stringResource(R.string.scan_missing), cable, stringResource(R.string.scan_hint))) {
+                                Text(hint, style = MaterialTheme.typography.bodySmall)
+                            }
                         }
                     }
                 }
-                Text(stringResource(R.string.scan_missing), style = MaterialTheme.typography.bodySmall)
-                Text(stringResource(R.string.scan_hint), style = MaterialTheme.typography.bodySmall)
+                if (list.canScrollForward) Text(stringResource(R.string.scroll_more), color = MaterialTheme.colorScheme.primary)
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },

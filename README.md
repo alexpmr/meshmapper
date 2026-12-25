@@ -67,7 +67,7 @@ Círculos criados em Configurações, no centro do mapa. Dentro deles o app não
 
 ## Cabo USB
 
-Com um adaptador OTG, o rádio aparece na lista e o Android pede autorização. O cabo leva o registro e os pacotes; o registro é usado quando existe. O acesso às portas seriais vem da [usb-serial-for-android](https://github.com/mik3y/usb-serial-for-android) 3.12.0 (MIT), copiada sem mudanças em `usbserial`, porque ela só é publicada no JitPack.
+Com um adaptador OTG, o app usa o rádio assim que ele é ligado no cabo, sem precisar escolher, e o Android pede autorização. Enquanto um app usa o cabo, e por até 15 minutos depois, o firmware do ESP32 mantém o Bluetooth do rádio desligado. O cabo leva o registro e os pacotes; o registro é usado quando existe. O acesso às portas seriais vem da [usb-serial-for-android](https://github.com/mik3y/usb-serial-for-android) 3.12.0 (MIT), copiada sem mudanças em `usbserial`, porque ela só é publicada no JitPack.
 
 ## O que conta como cobertura
 

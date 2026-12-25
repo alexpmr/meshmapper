@@ -4,16 +4,21 @@ import android.annotation.SuppressLint
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
 import android.content.Context
+import android.bluetooth.le.ScanSettings
 import android.util.Log
+import com.juul.kable.ObsoleteKableApi
+import com.juul.kable.Scanner
 import com.pt2vhf.meshmapper.core.isRadioName
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.withTimeoutOrNull
+import org.meshtastic.sdk.transport.ble.BleConstants
 import org.meshtastic.sdk.transport.ble.BleScanner
 import kotlin.time.Duration.Companion.seconds
 
@@ -23,7 +28,30 @@ private val PREFERRED_WAIT = 10.seconds
 /** A radio for the person to choose. [link] says how this phone knows it when it is not simply advertising nearby. */
 data class FoundRadio(val radio: Radio, val link: Link)
 
-enum class Link { NEARBY, PAIRED, IN_USE, CABLE }
+/** What a device that advertises nearby is: a radio, or null for anything else, which only shows that the scan works. */
+class Heard(val address: String, val radio: Radio?)
+
+/**
+ * Everything that advertises nearby, for a list that the person is looking at: it searches all the time instead of now
+ * and then, and also takes a radio that does not say what it is but has the name of one.
+ */
+@OptIn(ObsoleteKableApi::class)
+fun scanAround(): Flow<Heard> = flow {
+    val scanner = Scanner { scanSettings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build() }
+    emitAll(
+        scanner.advertisements.map { ad ->
+            val address = ad.identifier
+            val name = ad.name?.ifBlank { null } ?: ad.peripheralName?.ifBlank { null }
+            Heard(address, if (BleConstants.MESH_SERVICE_UUID in ad.uuids || isRadioName(name)) Radio(address, name) else null)
+        },
+    )
+}
+
+/** In the order they are listed: what can be used right now comes before what this phone only remembers. */
+enum class Link { CABLE, NEARBY, IN_USE, PAIRED }
+
+/** The new radio is what the person looks for, so the many that a phone may have paired with do not push it down. */
+fun Collection<FoundRadio>.inOrder() = sortedWith(compareBy({ it.link }, { it.radio.name ?: "~" }, { it.radio.address }))
 
 /**
  * The radios on the USB cable, and those that this phone is connected to, through any app, or has paired with. A connected radio stops advertising,
