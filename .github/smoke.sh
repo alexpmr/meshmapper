@@ -77,7 +77,7 @@ cat > seed.sql <<X
 INSERT INTO sample (time, lat, lon, acc, rssi, snr, margin, hops, preset, queued) VALUES
 ($since, -15.55, -48.15, 5, -90, 8, 25, 0, 'LONG_FAST', 0), ($((since + 7200000)), -15.80, -47.88, 5, -110, -5, 12, 0, 'LONG_FAST', 0),
 ($now, -16.05, -47.65, 5, -120, -15, 2, 1, 'LONG_FAST', 0), ($now, -10.0, -40.0, 5, NULL, NULL, NULL, NULL, 'LONG_FAST', 0);
-INSERT INTO passed VALUES (-3160, -9214), (-3161, -9214);
+INSERT INTO passed VALUES (-3160, -9215), (-3161, -9215), (-3161, -9214);
 X
 adb push seed.sql /data/local/tmp/seed.sql
 adb shell "sqlite3 $db/samples.db < /data/local/tmp/seed.sql && chown -R \$(stat -c %u:%g $db) $db && restorecon -R $db"
