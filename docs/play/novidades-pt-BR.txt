@@ -2,6 +2,6 @@
 • Rádio por cabo USB (OTG): conecta sozinho.
 • Áreas privadas, onde nada é gravado nem enviado.
 • Cores para daltônicos.
-• A lista mostra primeiro os rádios achados agora.
+• Mapa com norte para cima ou no sentido do deslocamento.
 • Histórico com exportação em CSV, ruído de fundo, bateria do rádio, mapa escuro e mapas sem internet.
 • Da 0.8.0: cobertura dos outros no mapa, “Meu sinal” e “Minhas estatísticas”.

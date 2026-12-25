@@ -31,7 +31,9 @@ import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.location.LocationComponentActivationOptions
+import org.maplibre.android.location.engine.LocationEngineDefault
 import org.maplibre.android.location.modes.CameraMode
+import org.maplibre.android.location.modes.RenderMode
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
@@ -130,11 +132,16 @@ class MapCamera {
         if (map.locationComponent.isLocationComponentActivated) map.locationComponent.cameraMode = CameraMode.NONE
     }
 
+    /** Whether the map turns to the direction of travel, instead of keeping the north up. */
+    internal var headingUp = false
+
     /** Goes back to following the phone, after the map was moved by hand or by [frame]. */
     fun follow() {
         val location = map?.locationComponent?.takeIf { it.isLocationComponentActivated } ?: return
         picked = null
-        location.setCameraMode(CameraMode.TRACKING, 750L, FOLLOW_ZOOM, null, null, null)
+        location.renderMode = if (headingUp) RenderMode.GPS else RenderMode.NORMAL
+        val mode = if (headingUp) CameraMode.TRACKING_GPS else CameraMode.TRACKING_GPS_NORTH
+        location.setCameraMode(mode, 750L, FOLLOW_ZOOM, null, null, null)
     }
 }
 
@@ -148,6 +155,7 @@ fun CoverageMap(
     geoJson: String?,
     privateAreas: List<PrivateArea>,
     dark: Boolean,
+    headingUp: Boolean,
     locate: Boolean,
     hasFix: Boolean,
     modifier: Modifier = Modifier,
@@ -221,7 +229,16 @@ fun CoverageMap(
     }
     LaunchedEffect(loaded, locate) {
         val (map, style) = loaded ?: return@LaunchedEffect
-        if (locate) follow(context, map, style)
+        if (locate) showPosition(context, map, style, camera)
+    }
+    LaunchedEffect(ready, headingUp) {
+        val map = ready ?: return@LaunchedEffect
+        // With the north up, turning the map by hand would leave it otherwise.
+        map.uiSettings.isRotateGesturesEnabled = headingUp
+        if (camera.headingUp == headingUp) return@LaunchedEffect
+        camera.headingUp = headingUp
+        if (!headingUp) map.moveCamera(CameraUpdateFactory.bearingTo(0.0))
+        camera.follow()
     }
     LaunchedEffect(loaded, locate, hasFix) {
         val (map, _) = loaded ?: return@LaunchedEffect
@@ -308,12 +325,13 @@ private fun addCoverage(style: Style, palette: Palette) {
 }
 
 @SuppressLint("MissingPermission") // Called only once location is granted.
-private fun follow(context: Context, map: MapLibreMap, style: Style) {
+private fun showPosition(context: Context, map: MapLibreMap, style: Style, camera: MapCamera) {
     // After a change of style, the position keeps being shown as it was.
     if (map.locationComponent.isLocationComponentActivated) return
+    val engine = TravelEngine(LocationEngineDefault.getDefaultLocationEngine(context))
     map.locationComponent.apply {
-        activateLocationComponent(LocationComponentActivationOptions.builder(context, style).build())
+        activateLocationComponent(LocationComponentActivationOptions.builder(context, style).locationEngine(engine).build())
         isLocationComponentEnabled = true
-        setCameraMode(CameraMode.TRACKING, 750L, FOLLOW_ZOOM, null, null, null)
     }
+    camera.follow()
 }

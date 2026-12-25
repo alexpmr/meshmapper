@@ -112,6 +112,9 @@ tap 'Enquadrar a cobertura'
 adb exec-out screencap -p > smoke/framed.png
 tap 'Minha posição'
 adb exec-out screencap -p > smoke/followed.png
+tap 'Girar no sentido do deslocamento'
+adb exec-out screencap -p > smoke/heading.png
+tap 'Manter o norte para cima'
 tap 'Meu sinal'
 adb exec-out screencap -p > smoke/signal.png
 tap 'Fechar'

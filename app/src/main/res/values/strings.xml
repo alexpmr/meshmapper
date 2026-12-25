@@ -67,6 +67,11 @@
     <string name="location_notice_title">Sua localização no mapa público</string>
     <string name="location_notice_text">O PT2VHF Mesh Mapper coleta a localização precisa do celular e envia para pt2vhf.com, para montar o mapa público de cobertura da rede. Isso acontece enquanto o mapeamento está ligado, mesmo com o app fora da tela.\n\nVão junto a hora, a força do sinal, o preset do rádio, se o sinal veio direto ou repetido e um código aleatório desta instalação. Se você ficar 10 minutos em um lugar sem ouvir a rede, esse lugar também é enviado. Mensagens e a identificação dos rádios não são enviadas.\n\nPara mostrar a cobertura de todos, o app pede ao mesmo site a região que está no seu mapa, sem as suas medições.\n\nVocê pode desligar o envio em Configurações. Sem ele, suas medições ficam só neste celular.</string>
     <string name="frame">Enquadrar a cobertura</string>
+    <string name="heading_up">Girar o mapa no sentido do deslocamento</string>
+    <string name="turn_heading_up">Girar no sentido do deslocamento</string>
+    <string name="turn_north_up">Manter o norte para cima</string>
+    <string name="now_heading_up">O mapa gira no sentido do deslocamento</string>
+    <string name="now_north_up">Norte sempre para cima</string>
     <string name="my_location">Minha posição</string>
     <string name="app_version">Versão do app</string>
     <string name="update_unknown">Ainda não foi possível conferir se há versão mais nova.</string>

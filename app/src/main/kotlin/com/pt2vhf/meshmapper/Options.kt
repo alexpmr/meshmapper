@@ -48,6 +48,8 @@ fun Options(app: MapperApp, camera: MapCamera) = Column(verticalArrangement = Ar
 
     Section(R.string.map)
     SwitchRow(R.string.dark_map, dark, app.settings.darkMap::set)
+    val headingUp by app.settings.headingUp.on.collectAsStateWithLifecycle()
+    SwitchRow(R.string.heading_up, headingUp, app.settings.headingUp::set)
     val colorBlind by app.settings.colorBlind.on.collectAsStateWithLifecycle()
     SwitchRow(R.string.color_blind, colorBlind, app.settings.colorBlind::set)
     Text(stringResource(R.string.offline_text), style = MaterialTheme.typography.bodySmall)

@@ -22,6 +22,10 @@ O ruído de fundo, também em "Meu sinal", é uma estimativa: o RSSI de um pacot
 
 Lista as 300 recepções mais recentes; tocar em uma mostra o lugar no mapa. "Exportar CSV" salva todas as medições do celular, inclusive os lugares onde nada foi ouvido, em um arquivo que você escolhe. Nada disso é enviado.
 
+## Orientação do mapa
+
+O botão com a letra N mantém o norte para cima ou faz o mapa girar no sentido do deslocamento. Parado, o mapa fica na última direção.
+
 ## Mapa escuro e sem internet
 
 Em Configurações, "Baixar a região da tela" guarda o mapa em uso, claro ou escuro, para funcionar sem internet. O [OpenFreeMap](https://openfreemap.org/tos/) permite até 3.000 blocos e 50 MB por download, e o app recusa regiões maiores. Um download interrompido pelo fechamento do app é descartado.

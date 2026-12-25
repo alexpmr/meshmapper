@@ -15,6 +15,7 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS
 import android.util.Log
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -261,6 +262,7 @@ private fun MainScreen(app: MapperApp, covered: Boolean, setShare: (Boolean) -> 
         }
     }
     val darkMap by app.settings.darkMap.on.collectAsStateWithLifecycle()
+    val headingUp by app.settings.headingUp.on.collectAsStateWithLifecycle()
     val screenOn by app.settings.screenOn.on.collectAsStateWithLifecycle()
     val window = LocalView.current
     DisposableEffect(screenOn && recorder.running) {
@@ -280,7 +282,7 @@ private fun MainScreen(app: MapperApp, covered: Boolean, setShare: (Boolean) -> 
 
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            CoverageMap(camera, coverage.geoJson, privateAreas, darkMap, located, recorder.hasFix, Modifier.fillMaxSize())
+            CoverageMap(camera, coverage.geoJson, privateAreas, darkMap, headingUp, located, recorder.hasFix, Modifier.fillMaxSize())
             Column(
                 Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -305,6 +307,14 @@ private fun MainScreen(app: MapperApp, covered: Boolean, setShare: (Boolean) -> 
                     }
                 }
                 if (recorder.hasFix) MapButton(R.drawable.ic_my_location, R.string.my_location) { camera.follow() }
+                MapButton(
+                    if (headingUp) R.drawable.ic_heading_up else R.drawable.ic_north_up,
+                    if (headingUp) R.string.turn_north_up else R.string.turn_heading_up,
+                ) {
+                    app.settings.headingUp.set(!headingUp)
+                    val now = if (headingUp) R.string.now_north_up else R.string.now_heading_up
+                    Toast.makeText(context, now, Toast.LENGTH_SHORT).show()
+                }
             }
         }
         Column(

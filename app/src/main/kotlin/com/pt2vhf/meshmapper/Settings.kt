@@ -50,6 +50,9 @@ class Settings(context: Context) {
     val accepted: StateFlow<Boolean> = _accepted.asStateFlow()
 
     val darkMap = Option(prefs, "dark_map")
+
+    /** Whether the map turns to the direction of travel, instead of keeping the north up. */
+    val headingUp = Option(prefs, "heading_up")
     val screenOn = Option(prefs, "screen_on")
     val soundHeard = Option(prefs, "sound_heard")
     val soundLost = Option(prefs, "sound_lost")
