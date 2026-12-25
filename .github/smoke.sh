@@ -7,8 +7,6 @@ trap 'adb logcat -d > smoke/logcat.txt' EXIT
 adb root
 adb wait-for-device
 adb install app.apk
-# Dialogs about other apps of a slow emulator would cover this one; its own failures are looked for in the log.
-adb shell settings put global hide_error_dialogs 1
 for p in ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION BLUETOOTH_SCAN BLUETOOTH_CONNECT POST_NOTIFICATIONS; do
     adb shell pm grant $app android.permission.$p
 done
@@ -26,12 +24,28 @@ X
     adb push prefs.xml $data/shared_prefs/settings.xml
     adb shell "chown -R \$(stat -c %u:%g $data) $data/shared_prefs && restorecon -R $data/shared_prefs"
     adb shell am start -W -n $app/.MainActivity
+    sleep 2
+    adb exec-out screencap -p > smoke/splash.png
     sleep 25
 }
 
-# Taps the centre of what is called $1, from its bounds="[x1,y1][x2,y2]".
+# Taps the centre of what is called $1, from its bounds="[x1,y1][x2,y2]". On a slow emulator the launcher may stop
+# answering, and Android's dialog about it covers this app; that one is told to wait. One about this app is a failure.
 tap() {
+    dump
+    if grep -q "isn't responding\|isn&apos;t responding" smoke/ui.xml && ! grep -q 'Mesh Mapper isn' smoke/ui.xml; then
+        echo 'Another app is not responding'
+        tap_name 'Wait'
+        dump
+    fi
+    tap_name "$1"
+}
+
+dump() {
     adb shell uiautomator dump /sdcard/ui.xml && adb pull /sdcard/ui.xml smoke/ui.xml
+}
+
+tap_name() {
     xy=$(python3 - "$1" <<'P'
 import re, sys, xml.etree.ElementTree as e
 nodes = list(e.parse('smoke/ui.xml').iter('node'))

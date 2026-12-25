@@ -67,6 +67,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -116,9 +117,16 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         val app = application as MapperApp
         if (savedInstanceState == null && app.settings.share.value) UploadWorker.schedule(app, restart = true)
+        // Android may have closed the screen of a recording that goes on; coming back to it is not a start.
+        val starting = !RecorderService.state.value.running
         setContent {
+            var splash by rememberSaveable { mutableStateOf(starting) }
             MaterialTheme(colorScheme = colors) {
-                Surface(Modifier.fillMaxSize()) { MainScreen(app, ::setShare, ::quit) }
+                Surface(Modifier.fillMaxSize().then(if (splash) Modifier.clearAndSetSemantics {} else Modifier)) {
+                    // Already there under the opening screen, so that the radio and the map are ready sooner.
+                    MainScreen(app, covered = splash, ::setShare, ::quit)
+                }
+                if (splash) Splash(onEnd = { splash = false })
             }
         }
     }
@@ -144,7 +152,7 @@ private enum class Notice { RADIO, LOCATION }
 private enum class Next { RADIOS, RECORD }
 
 @Composable
-private fun MainScreen(app: MapperApp, setShare: (Boolean) -> Unit, quit: () -> Unit) {
+private fun MainScreen(app: MapperApp, covered: Boolean, setShare: (Boolean) -> Unit, quit: () -> Unit) {
     val context = LocalContext.current
     val recorder by RecorderService.state.collectAsStateWithLifecycle()
     val radio by app.settings.radio.collectAsStateWithLifecycle()
@@ -244,7 +252,7 @@ private fun MainScreen(app: MapperApp, setShare: (Boolean) -> Unit, quit: () -> 
             onDismiss = { choosing = false },
         )
     }
-    when (notice) {
+    when (notice.takeIf { !covered }) {
         Notice.RADIO -> NoticeDialog(
             R.string.radio_notice_title,
             R.string.radio_notice_text,
@@ -294,7 +302,7 @@ private fun MainScreen(app: MapperApp, setShare: (Boolean) -> Unit, quit: () -> 
             onDismiss = { configuring = false },
         )
     }
-    newer?.takeIf { accepted }?.let { version ->
+    newer?.takeIf { accepted && !covered }?.let { version ->
         AlertDialog(
             onDismissRequest = { newer = null },
             title = { Text(stringResource(R.string.update_title)) },

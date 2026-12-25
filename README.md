@@ -8,6 +8,10 @@ No primeiro uso, o app explica o que coleta e pede o aceite. Depois, a menos que
 
 Ao abrir, o app consulta `https://www.pt2vhf.com/update.php?product=meshmapper` e avisa se houver versão mais nova no Google Play. Ele compara o `play.code` da resposta com o próprio versionCode. Só anuncie uma versão ali depois que os testadores puderem instalá-la. A biblioteca de atualização do Google não é software livre e não combina com a GPL do SDK do Meshtastic.
 
+## Tela de abertura
+
+Aparece por 5 segundos quando o app abre, no estilo do PT2VHF SDR Tool. A conexão com o rádio e o mapa já começam por baixo dela. Voltar ao app durante um mapeamento não a mostra.
+
 ## Rádios conhecidos
 
 O app guarda os rádios que já conectaram. Ao abrir, começa a mapear com o último usado; se ele não aparecer em 10 segundos, usa o próximo que estiver por perto. Um rádio escolhido pela primeira vez é tentado sozinho. A engrenagem sobre o mapa abre as Configurações, onde dá para trocar de rádio, mesmo durante o mapeamento, e esquecer os que não usa mais. O botão Voltar pergunta antes de sair, e sair encerra o mapeamento.
