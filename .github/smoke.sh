@@ -4,32 +4,64 @@ set -eu
 app=com.pt2vhf.meshmapper
 mkdir -p smoke
 trap 'adb logcat -d > smoke/logcat.txt' EXIT
-adb install app-debug.apk
+adb root
+adb wait-for-device
+adb install app.apk
 for p in ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION BLUETOOTH_SCAN BLUETOOTH_CONNECT POST_NOTIFICATIONS; do
     adb shell pm grant $app android.permission.$p
 done
 adb emu geo fix -47.8828 -15.7939
-cat > prefs.xml <<'X'
+# Opens the app with the test radio and the given extra settings.
+open_with() {
+    adb shell am force-stop $app
+    cat > prefs.xml <<X
 <?xml version='1.0' encoding='utf-8' standalone='yes' ?>
-<map><string name="radio">AA:BB:CC:DD:EE:FF</string><string name="radio_name">Teste</string><boolean name="share" value="false" /></map>
+<map><string name="radio">AA:BB:CC:DD:EE:FF</string><string name="radio_name">Teste</string><boolean name="share" value="false" />$1</map>
 X
-adb push prefs.xml /data/local/tmp/settings.xml
-adb shell "run-as $app sh -c 'mkdir -p shared_prefs && cat /data/local/tmp/settings.xml > shared_prefs/settings.xml'"
-adb shell am start -W -n $app/.MainActivity
-sleep 25
-adb exec-out screencap -p > smoke/open.png
-adb shell uiautomator dump /sdcard/ui.xml && adb pull /sdcard/ui.xml smoke/ui.xml
-# Centre of the start button, from its bounds="[x1,y1][x2,y2]".
-xy=$(python3 - <<'P'
-import re, xml.etree.ElementTree as e
-n = next(n for n in e.parse('smoke/ui.xml').iter('node') if n.get('text') == 'Começar a mapear')
+    # A release build does not allow run-as, so root writes the file and hands it to the app.
+    data=/data/data/$app
+    adb shell mkdir -p $data/shared_prefs
+    adb push prefs.xml $data/shared_prefs/settings.xml
+    adb shell "chown -R \$(stat -c %u:%g $data) $data/shared_prefs && restorecon -R $data/shared_prefs"
+    adb shell am start -W -n $app/.MainActivity
+    sleep 25
+}
+
+# Taps the centre of the text $1, from its bounds="[x1,y1][x2,y2]".
+tap() {
+    adb shell uiautomator dump /sdcard/ui.xml && adb pull /sdcard/ui.xml smoke/ui.xml
+    xy=$(python3 - "$1" <<'P'
+import re, sys, xml.etree.ElementTree as e
+n = next(n for n in e.parse('smoke/ui.xml').iter('node') if n.get('text') == sys.argv[1])
 a, b, c, d = map(int, re.findall(r'\d+', n.get('bounds')))
 print((a + c) // 2, (b + d) // 2)
 P
 )
-adb shell input tap $xy
-sleep 8
-adb exec-out screencap -p > smoke/recording.png
-adb shell dumpsys activity services $app | tee smoke/services.txt | grep -q 'isForeground=true'
-adb shell pidof $app
-if adb logcat -d | grep -A20 'FATAL EXCEPTION'; then exit 1; fi
+    adb shell input tap $xy
+    sleep 8
+}
+
+check_recording() {
+    adb exec-out screencap -p > "smoke/$1.png"
+    adb shell dumpsys activity services $app | tee smoke/services.txt | grep -q 'isForeground=true'
+    adb shell pidof $app
+    if adb logcat -d | grep -A20 'FATAL EXCEPTION'; then exit 1; fi
+}
+
+open_with ''
+adb exec-out screencap -p > smoke/open.png
+tap 'Começar a mapear'
+adb exec-out screencap -p > smoke/question.png
+tap 'Um app por vez'
+check_recording alone
+
+# With radios that have worked before, recording starts by itself.
+open_with '<boolean name="beside" value="true" /><string name="known_radios">AA:BB:CC:DD:EE:FF Teste&#10;AA:BB:CC:DD:EE:00 Outro</string><int name="log_node_AA:BB:CC:DD:EE:FF" value="1" /><int name="log_sf_AA:BB:CC:DD:EE:FF" value="11" />'
+check_recording beside
+
+adb shell input keyevent BACK
+sleep 3
+adb exec-out screencap -p > smoke/quit.png
+tap 'Sair'
+if adb shell dumpsys activity services $app | grep -q 'isForeground=true'; then echo 'Still recording after quitting'; exit 1; fi
+if adb shell dumpsys activity recents | grep -q "Recent #.*$app"; then echo 'Still open after quitting'; exit 1; fi

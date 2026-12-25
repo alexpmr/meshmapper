@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -31,7 +32,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -57,9 +60,12 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.withResumed
 import com.pt2vhf.meshmapper.core.CoverageGrid
 import com.pt2vhf.meshmapper.core.Quality
+import com.pt2vhf.meshmapper.core.Reading
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.catch
@@ -99,7 +105,7 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null && app.settings.share.value == true) UploadWorker.schedule(app, restart = true)
         setContent {
             MaterialTheme(colorScheme = colors) {
-                Surface(Modifier.fillMaxSize()) { MainScreen(app, ::setShare) }
+                Surface(Modifier.fillMaxSize()) { MainScreen(app, ::setShare, ::quit) }
             }
         }
     }
@@ -110,28 +116,39 @@ class MainActivity : ComponentActivity() {
         // Turning sharing off also withdraws what has not been sent yet.
         if (!on) lifecycleScope.launch(Dispatchers.IO) { app.store.unqueue() }
     }
+
+    /** Without this, the recording would go on in the background and the app would stay in the recent ones. */
+    private fun quit() {
+        RecorderService.stop(this)
+        finishAndRemoveTask()
+    }
 }
 
 /** What to open once the permissions are granted. */
 private enum class Next { RADIOS, RECORD }
 
 @Composable
-private fun MainScreen(app: MapperApp, setShare: (Boolean) -> Unit) {
+private fun MainScreen(app: MapperApp, setShare: (Boolean) -> Unit, quit: () -> Unit) {
     val context = LocalContext.current
     val recorder by RecorderService.state.collectAsStateWithLifecycle()
     val radio by app.settings.radio.collectAsStateWithLifecycle()
     val share by app.settings.share.collectAsStateWithLifecycle()
+    val beside by app.settings.besideOfficialApp.collectAsStateWithLifecycle()
     val coverage by remember { coverage(app.store) }.collectAsStateWithLifecycle(Coverage())
 
     var next by rememberSaveable { mutableStateOf(Next.RADIOS) }
     var choosing by rememberSaveable { mutableStateOf(false) }
     var asking by rememberSaveable { mutableStateOf(false) }
+    var askingBeside by rememberSaveable { mutableStateOf(false) }
     var denied by rememberSaveable { mutableStateOf(false) }
+    var quitting by rememberSaveable { mutableStateOf(false) }
+    var autoStarted by rememberSaveable { mutableStateOf(false) }
     var located by remember { mutableStateOf(context.has(ACCESS_FINE_LOCATION)) }
 
     fun proceed(to: Next) = when {
         to == Next.RADIOS -> choosing = true
         share == null -> asking = true
+        beside == null -> askingBeside = true
         else -> RecorderService.start(context)
     }
 
@@ -145,6 +162,17 @@ private fun MainScreen(app: MapperApp, setShare: (Boolean) -> Unit) {
         if (required.all(context::has)) proceed(to) else permissions.launch(requested.toTypedArray())
     }
 
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(Unit) {
+        // Only when nothing is left to ask, so that opening the app never puts up a dialog.
+        if (autoStarted) return@LaunchedEffect
+        val ready = app.settings.knownRadios.value.isNotEmpty() && share != null && beside != null && required.all(context::has)
+        // Android lets a recording that uses the location start only while the app is on screen.
+        lifecycle.withResumed { if (ready && !recorder.running) RecorderService.start(context) }
+        autoStarted = true
+    }
+    BackHandler { quitting = true }
+
     Column(Modifier.fillMaxSize()) {
         CoverageMap(coverage.geoJson, located, recorder.hasFix, Modifier.weight(1f).fillMaxWidth())
         Column(
@@ -154,7 +182,7 @@ private fun MainScreen(app: MapperApp, setShare: (Boolean) -> Unit) {
             Legend()
             Text(statusText(recorder), style = MaterialTheme.typography.titleMedium)
             Text(stringResource(R.string.counts, coverage.counts.total, coverage.counts.queued))
-            recorder.last?.let { Text(stringResource(R.string.last_heard, it.rssi, it.snr)) }
+            if (recorder.phase == Phase.CONNECTED || recorder.last != null) Text(lastText(recorder.last))
             Row(
                 Modifier.fillMaxWidth().toggleable(share == true, role = Role.Switch) { on ->
                     // Turning it on goes through the explanation of what is sent.
@@ -164,6 +192,15 @@ private fun MainScreen(app: MapperApp, setShare: (Boolean) -> Unit) {
             ) {
                 Text(stringResource(R.string.share), Modifier.weight(1f))
                 Switch(checked = share == true, onCheckedChange = null)
+            }
+            Row(
+                Modifier.fillMaxWidth().toggleable(beside == true, enabled = !recorder.running, role = Role.Switch) { on ->
+                    if (on) askingBeside = true else app.settings.setBesideOfficialApp(false)
+                }.padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(stringResource(R.string.beside), Modifier.weight(1f))
+                Switch(checked = beside == true, onCheckedChange = null, enabled = !recorder.running)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 when {
@@ -191,6 +228,7 @@ private fun MainScreen(app: MapperApp, setShare: (Boolean) -> Unit) {
             onPick = {
                 app.settings.setRadio(it)
                 choosing = false
+                request(Next.RECORD)
             },
             onDismiss = { choosing = false },
         )
@@ -201,7 +239,9 @@ private fun MainScreen(app: MapperApp, setShare: (Boolean) -> Unit) {
         fun answer(on: Boolean) {
             asking = false
             setShare(on)
-            if (starting) RecorderService.start(context)
+            if (starting) {
+                if (beside == null) askingBeside = true else RecorderService.start(context)
+            }
         }
         AlertDialog(
             onDismissRequest = { asking = false },
@@ -209,6 +249,31 @@ private fun MainScreen(app: MapperApp, setShare: (Boolean) -> Unit) {
             text = { Text(stringResource(R.string.share_text)) },
             confirmButton = { TextButton(onClick = { answer(true) }) { Text(stringResource(R.string.share_yes)) } },
             dismissButton = { TextButton(onClick = { answer(false) }) { Text(stringResource(R.string.share_no)) } },
+        )
+    }
+    if (askingBeside) {
+        // Asked by the start button the first time, and by the switch after that.
+        val starting = beside == null && next == Next.RECORD && radio != null && !recorder.running
+        fun answer(on: Boolean) {
+            askingBeside = false
+            app.settings.setBesideOfficialApp(on)
+            if (starting) RecorderService.start(context)
+        }
+        AlertDialog(
+            onDismissRequest = { askingBeside = false },
+            title = { Text(stringResource(R.string.beside_title)) },
+            text = { Text(stringResource(R.string.beside_text), Modifier.verticalScroll(rememberScrollState())) },
+            confirmButton = { TextButton(onClick = { answer(true) }) { Text(stringResource(R.string.beside_yes)) } },
+            dismissButton = { TextButton(onClick = { answer(false) }) { Text(stringResource(R.string.beside_no)) } },
+        )
+    }
+    if (quitting) {
+        AlertDialog(
+            onDismissRequest = { quitting = false },
+            title = { Text(stringResource(R.string.quit_title)) },
+            text = { Text(stringResource(if (recorder.running) R.string.quit_recording else R.string.quit_text)) },
+            confirmButton = { TextButton(onClick = quit) { Text(stringResource(R.string.quit)) } },
+            dismissButton = { TextButton(onClick = { quitting = false }) { Text(stringResource(R.string.cancel)) } },
         )
     }
     if (denied) {
@@ -231,12 +296,23 @@ private fun MainScreen(app: MapperApp, setShare: (Boolean) -> Unit) {
 private fun statusText(state: RecorderState) = stringResource(
     when (state.phase) {
         Phase.IDLE -> R.string.status_idle
+        Phase.SEARCHING -> R.string.status_searching
         Phase.CONNECTING -> R.string.status_connecting
         Phase.RECONNECTING -> R.string.status_reconnecting
-        Phase.FAILED -> R.string.status_failed
+        Phase.FAILED -> state.problem ?: R.string.status_failed
         Phase.CONNECTED -> if (state.hasFix) R.string.status_listening else R.string.status_waiting_gps
     },
 )
+
+@Composable
+private fun lastText(last: Reading?) = when (last) {
+    is Reading.Placed -> stringResource(R.string.last_heard, last.sample.rssi, last.sample.snr)
+    Reading.FromInternet -> stringResource(R.string.last_from_internet)
+    Reading.Old -> stringResource(R.string.last_old)
+    Reading.NoPosition -> stringResource(R.string.last_no_position)
+    Reading.VaguePosition -> stringResource(R.string.last_vague_position)
+    Reading.NotHeard, null -> stringResource(R.string.none_heard)
+}
 
 @Composable
 private fun Legend() {

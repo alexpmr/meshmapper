@@ -1,0 +1,51 @@
+package com.pt2vhf.meshmapper
+
+import androidx.test.core.app.ApplicationProvider
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(application = TestApp::class, sdk = [35])
+class SettingsTest {
+    private val app = ApplicationProvider.getApplicationContext<TestApp>()
+    private val settings = Settings(app)
+    private val car = Radio("AA:00:00:00:00:01", "Carro PT2")
+    private val home = Radio("AA:00:00:00:00:02", null)
+
+    @Test
+    fun `radios that worked are tried from the latest to the oldest`() {
+        settings.rememberRadio(car)
+        settings.rememberRadio(home)
+        assertEquals(listOf(home, car), settings.radiosToTry())
+
+        val reopened = Settings(app)
+        assertEquals(listOf(home, car), reopened.radiosToTry())
+        reopened.rememberRadio(car)
+        assertEquals(listOf(car, home), reopened.radiosToTry())
+    }
+
+    @Test
+    fun `a chosen radio comes first, and alone while it is new`() {
+        settings.rememberRadio(car)
+        settings.rememberRadio(home)
+        settings.setRadio(car)
+        assertEquals(listOf(car, home), settings.radiosToTry())
+
+        val new = Radio("AA:00:00:00:00:03", "Novo")
+        settings.setRadio(new)
+        assertEquals(listOf(new), settings.radiosToTry())
+    }
+
+    @Test
+    fun `each radio keeps its own log setup`() {
+        settings.setLogSetup(car.address, LogSetup(1, 9))
+        settings.setLogSetup(home.address, LogSetup(2, 11))
+        settings.setLogSetup(home.address, null)
+        assertEquals(LogSetup(1, 9), settings.logSetup(car.address))
+        assertNull(settings.logSetup(home.address))
+    }
+}

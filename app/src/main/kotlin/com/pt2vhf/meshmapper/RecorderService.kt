@@ -11,6 +11,7 @@ import android.content.pm.ServiceInfo
 import android.location.LocationManager
 import android.os.SystemClock
 import android.util.Log
+import androidx.annotation.StringRes
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -19,8 +20,9 @@ import androidx.core.location.LocationManagerCompat
 import androidx.core.location.LocationRequestCompat
 import com.pt2vhf.meshmapper.core.CONNECT_SETTLE_MS
 import com.pt2vhf.meshmapper.core.Fix
-import com.pt2vhf.meshmapper.core.Sample
-import com.pt2vhf.meshmapper.core.sampleOf
+import com.pt2vhf.meshmapper.core.Reading
+import com.pt2vhf.meshmapper.core.readingOf
+import com.pt2vhf.meshmapper.core.receptionIn
 import com.pt2vhf.meshmapper.core.spreadFactor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -41,15 +43,22 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.meshtastic.proto.FromRadio
+import org.meshtastic.proto.MeshPacket
 import org.meshtastic.sdk.ConnectionState
-import org.meshtastic.sdk.InMemoryStorageProvider
 import org.meshtastic.sdk.RadioClient
-import org.meshtastic.sdk.transport.ble.BleResilience
-import org.meshtastic.sdk.transport.ble.BleTransport
 
-enum class Phase { IDLE, CONNECTING, CONNECTED, RECONNECTING, FAILED }
+enum class Phase { IDLE, SEARCHING, CONNECTING, CONNECTED, RECONNECTING, FAILED }
 
-data class RecorderState(val phase: Phase = Phase.IDLE, val hasFix: Boolean = false, val last: Sample? = null) {
+/** A reason to stop that the person can act on. */
+class RecorderProblem(@param:StringRes val text: Int) : Exception()
+
+data class RecorderState(
+    val phase: Phase = Phase.IDLE,
+    val hasFix: Boolean = false,
+    /** The latest packet from another radio since the recording began; null when none has come. */
+    val last: Reading? = null,
+    @param:StringRes val problem: Int? = null,
+) {
     val running get() = phase != Phase.IDLE && phase != Phase.FAILED
 }
 
@@ -61,8 +70,8 @@ class RecorderService : Service() {
     override fun onBind(intent: Intent?) = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val radio = (application as MapperApp).settings.radio.value
-        if (intent?.action == ACTION_STOP || radio == null) {
+        val radios = (application as MapperApp).settings.radiosToTry()
+        if (intent?.action == ACTION_STOP || radios.isEmpty()) {
             stopSelf()
             return START_NOT_STICKY
         }
@@ -76,12 +85,12 @@ class RecorderService : Service() {
             _state.value = RecorderState(Phase.CONNECTING)
             job = scope.launch {
                 try {
-                    record(radio.address)
+                    record(radios)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     Log.w("Recorder", "Recording ended", e)
-                    _state.value = RecorderState(Phase.FAILED)
+                    _state.value = RecorderState(Phase.FAILED, problem = (e as? RecorderProblem)?.text)
                     stopSelf()
                 }
             }
@@ -95,26 +104,76 @@ class RecorderService : Service() {
         super.onDestroy()
     }
 
-    private suspend fun record(address: String): Unit = coroutineScope {
+    private suspend fun record(radios: List<Radio>): Unit = coroutineScope {
         val fix = MutableStateFlow<Fix?>(null)
         launch {
             fixes().collect { new ->
                 fix.value = new
-                _state.update { it.copy(hasFix = true) }
+                _state.update { it.copy(hasFix = new.isPrecise) }
             }
         }
-        val client = RadioClient.Builder()
-            .transport(BleTransport(address, BleResilience(bondFirst = true, autoConnectFallback = true)))
-            .storage(InMemoryStorageProvider())
-            .autoSyncTimeOnConnect(true)
-            .build()
+        val settings = (application as MapperApp).settings
+        val shared = settings.besideOfficialApp.value == true
+        var left = radios
+        while (true) {
+            if (left.size > 1) onPhase(Phase.SEARCHING)
+            val radio = findRadio(left, shared)
+            onPhase(Phase.CONNECTING)
+            var worked = false
+            val onRadioPhase = { phase: Phase ->
+                if (phase == Phase.CONNECTED && !worked) {
+                    worked = true
+                    settings.rememberRadio(radio)
+                }
+                onPhase(phase)
+            }
+            try {
+                if (shared) recordFromLog(radio.address, fix, onRadioPhase) else recordFromPackets(radio.address, fix, onRadioPhase)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                left = left - radio
+                if (worked || left.isEmpty()) throw e
+                Log.i("Recorder", "Trying the next radio", e)
+            }
+        }
+    }
+
+    private fun onPhase(phase: Phase) = _state.update { it.copy(phase = phase) }
+
+    /** Works with or without the official app on the same radio, because every connected app gets the whole log. */
+    private suspend fun recordFromLog(address: String, fix: StateFlow<Fix?>, onPhase: (Phase) -> Unit) {
+        val settings = (application as MapperApp).settings
+        val setup = settings.logSetup(address) ?: run {
+            requireRadioFree(address)
+            setUpLog(address).also { settings.setLogSetup(address, it) }
+        }
+        try {
+            followLog(address, onPhase) { line ->
+                receptionIn(line, System.currentTimeMillis())?.let { keep(it, setup.ownNode, setup.spreadFactor, fix.value) }
+            }
+        } catch (e: RecorderProblem) {
+            // The setting may have been turned off or the radio reset, so the next start sets it up again.
+            settings.setLogSetup(address, null)
+            throw e
+        }
+    }
+
+    /** Needs the radio to itself: each packet goes to whichever app reads it first. */
+    private suspend fun recordFromPackets(
+        address: String,
+        fix: StateFlow<Fix?>,
+        onPhase: (Phase) -> Unit,
+    ): Unit = coroutineScope {
+        requireRadioFree(address)
+        val client = radioClient(address)
         val connectedAt = MutableStateFlow<Long?>(null)
         launch {
             client.connection.collect { connection ->
                 // Reported here too when it comes after a good connection; ending the recording lets it be started again.
                 if (connection is ConnectionState.Failed) throw connection.cause
                 connectedAt.value = if (connection is ConnectionState.Connected) SystemClock.elapsedRealtime() else null
-                phaseOf(connection)?.let { phase -> _state.update { it.copy(phase = phase) } }
+                phaseOf(connection)?.let(onPhase)
             }
         }
         // The raw stream also carries packets on channels the radio cannot decrypt, and those are coverage too.
@@ -132,12 +191,18 @@ class RecorderService : Service() {
         val config = client.configBundle.value ?: return
         if (connectedAt == null || SystemClock.elapsedRealtime() - connectedAt < CONNECT_SETTLE_MS) return
         val spreadFactor = config.configs.firstNotNullOfOrNull { it.lora }.spreadFactor()
-        val sample = sampleOf(packet, config.myInfo.my_node_num, spreadFactor, fix, System.currentTimeMillis()) ?: return
+        keep(packet, config.myInfo.my_node_num, spreadFactor, fix)
+    }
+
+    private suspend fun keep(packet: MeshPacket, ownNode: Int, spreadFactor: Int, fix: Fix?) {
+        val reading = readingOf(packet, ownNode, spreadFactor, fix, System.currentTimeMillis())
+        if (reading == Reading.NotHeard) return
+        _state.update { it.copy(last = reading) }
+        val sample = (reading as? Reading.Placed)?.sample ?: return
         val app = application as MapperApp
         val share = app.settings.share.value == true
         withContext(Dispatchers.IO) { app.store.add(sample, queue = share) }
         if (share) UploadWorker.schedule(app)
-        _state.update { it.copy(last = sample) }
     }
 
     @SuppressLint("MissingPermission") // The activity starts the service only once location is granted.
