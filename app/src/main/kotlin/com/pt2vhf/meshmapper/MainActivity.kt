@@ -697,6 +697,19 @@ private fun RadioDialog(onPick: (Radio) -> Unit, onDismiss: () -> Unit) {
                 Text(if (failed) stringResource(R.string.scan_failed) else stringResource(R.string.scanning, around.size, found.values.count { it.link == Link.NEARBY }))
                 val list = rememberLazyListState()
                 LazyColumn(Modifier.weight(1f, fill = false), list) {
+                    // Always first, also because the list holds on to its first item: without one that stays, a radio
+                    // found later would come in above the part on screen, out of sight.
+                    item(key = "cable") {
+                        Column(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
+                            Text(stringResource(R.string.usb_title))
+                            val status = when {
+                                found.values.any { it.link == Link.CABLE } -> stringResource(R.string.usb_found)
+                                unknown.isNotEmpty() -> stringResource(R.string.usb_unknown, unknown.joinToString())
+                                else -> stringResource(R.string.usb_none)
+                            }
+                            Text(status, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
                     items(found.values.inOrder(), key = { it.radio.address }) { (radio, link) ->
                         Column(Modifier.fillMaxWidth().clickable { onPick(radio) }.padding(vertical = 12.dp)) {
                             Text(radio.name ?: stringResource(R.string.unnamed_radio))
@@ -711,13 +724,8 @@ private fun RadioDialog(onPick: (Radio) -> Unit, onDismiss: () -> Unit) {
                     }
                     item {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            val cable = when {
-                                unknown.isNotEmpty() -> stringResource(R.string.usb_unknown, unknown.joinToString())
-                                found.values.none { it.link == Link.CABLE } -> stringResource(R.string.usb_none)
-                                else -> null
-                            }
-                            for (hint in listOfNotNull(stringResource(R.string.scan_missing), cable, stringResource(R.string.scan_hint))) {
-                                Text(hint, style = MaterialTheme.typography.bodySmall)
+                            for (hint in listOf(R.string.scan_missing, R.string.scan_hint)) {
+                                Text(stringResource(hint), style = MaterialTheme.typography.bodySmall)
                             }
                         }
                     }

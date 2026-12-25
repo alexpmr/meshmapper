@@ -6,7 +6,7 @@
 
     <string name="start">Começar a mapear</string>
     <string name="stop">Parar</string>
-    <string name="choose_radio">Escolher rádio</string>
+    <string name="choose_radio">Escolher rádio (Bluetooth ou USB)</string>
     <string name="radios">Rádios</string>
     <string name="no_radios">Nenhum rádio salvo ainda.</string>
     <string name="forget">Esquecer</string>
@@ -15,15 +15,17 @@
     <string name="scanning">Procurando rádios Meshtastic por perto… Aparelhos Bluetooth ouvidos: %1$d. Rádios entre eles: %2$d.</string>
     <string name="scan_hint">Na primeira conexão, desconecte o rádio no app oficial do Meshtastic. O Android pode pedir o PIN do rádio.</string>
     <string name="scan_missing">Seu rádio não aparece? Ele some da lista enquanto está conectado a outro celular, tablet ou computador. Desconecte-o lá e confira se o Bluetooth do rádio está ligado. Um rádio usado pelo cabo USB desliga o próprio Bluetooth por até 15 minutos; reiniciá-lo religa.</string>
-    <string name="change_radio">Trocar rádio</string>
+    <string name="change_radio">Trocar rádio (Bluetooth ou USB)</string>
     <string name="scroll_more">▼ Role para ver mais</string>
     <string name="radio_nearby">Encontrado agora por perto</string>
     <string name="radio_in_use">Em uso por outro app deste celular</string>
     <string name="radio_paired">Já pareado com este celular</string>
     <string name="radio_cable">Conectado pelo cabo USB</string>
     <string name="scan_failed">A busca por Bluetooth não funcionou e será tentada de novo em alguns segundos. Verifique se o Bluetooth está ligado.</string>
-    <string name="usb_none">Cabo USB: o celular não está vendo nenhum aparelho. O cabo precisa ser de dados, com adaptador OTG no lado do celular, e em alguns celulares é preciso ligar a opção OTG nas configurações do Android.</string>
-    <string name="usb_unknown">Cabo USB: o celular vê um aparelho, mas o app não o reconhece como rádio: %1$s</string>
+    <string name="usb_title">Cabo USB</string>
+    <string name="usb_found">Rádio encontrado. Toque nele logo abaixo.</string>
+    <string name="usb_none">Nada ligado: o celular não está vendo nenhum aparelho no cabo. O cabo precisa ser de dados, com adaptador OTG no lado do celular, e em alguns celulares é preciso ligar a opção OTG nas configurações do Android.</string>
+    <string name="usb_unknown">O celular vê um aparelho, mas o app não o reconhece como rádio: %1$s</string>
     <string name="unnamed_radio">Rádio sem nome</string>
 
     <string name="quit">Sair</string>

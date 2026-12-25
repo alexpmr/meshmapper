@@ -152,6 +152,7 @@ adb shell dumpsys window | grep -q 'KEEP_SCREEN_ON'
 tap 'Configurações'
 tap 'Procurar outro rádio'
 adb exec-out screencap -p > smoke/radios.png
+screen_has 'Cabo USB'
 tap 'Cancelar'
 
 # Changing the radio while recording goes on with the other one.
