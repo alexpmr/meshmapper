@@ -9,27 +9,47 @@ for p in ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION BLUETOOTH_SCAN BLUETOOTH_CO
     adb shell pm grant $app android.permission.$p
 done
 adb emu geo fix -47.8828 -15.7939
-cat > prefs.xml <<'X'
+# Opens the app with the test radio and the given extra settings.
+open_with() {
+    adb shell am force-stop $app
+    cat > prefs.xml <<X
 <?xml version='1.0' encoding='utf-8' standalone='yes' ?>
-<map><string name="radio">AA:BB:CC:DD:EE:FF</string><string name="radio_name">Teste</string><boolean name="share" value="false" /></map>
+<map><string name="radio">AA:BB:CC:DD:EE:FF</string><string name="radio_name">Teste</string><boolean name="share" value="false" />$1</map>
 X
-adb push prefs.xml /data/local/tmp/settings.xml
-adb shell "run-as $app sh -c 'mkdir -p shared_prefs && cat /data/local/tmp/settings.xml > shared_prefs/settings.xml'"
-adb shell am start -W -n $app/.MainActivity
-sleep 25
-adb exec-out screencap -p > smoke/open.png
-adb shell uiautomator dump /sdcard/ui.xml && adb pull /sdcard/ui.xml smoke/ui.xml
-# Centre of the start button, from its bounds="[x1,y1][x2,y2]".
-xy=$(python3 - <<'P'
-import re, xml.etree.ElementTree as e
-n = next(n for n in e.parse('smoke/ui.xml').iter('node') if n.get('text') == 'Começar a mapear')
+    adb push prefs.xml /data/local/tmp/settings.xml
+    adb shell "run-as $app sh -c 'mkdir -p shared_prefs && cat /data/local/tmp/settings.xml > shared_prefs/settings.xml'"
+    adb shell am start -W -n $app/.MainActivity
+    sleep 25
+}
+
+# Taps the centre of the text $1, from its bounds="[x1,y1][x2,y2]".
+tap() {
+    adb shell uiautomator dump /sdcard/ui.xml && adb pull /sdcard/ui.xml smoke/ui.xml
+    xy=$(python3 - "$1" <<'P'
+import re, sys, xml.etree.ElementTree as e
+n = next(n for n in e.parse('smoke/ui.xml').iter('node') if n.get('text') == sys.argv[1])
 a, b, c, d = map(int, re.findall(r'\d+', n.get('bounds')))
 print((a + c) // 2, (b + d) // 2)
 P
 )
-adb shell input tap $xy
-sleep 8
-adb exec-out screencap -p > smoke/recording.png
-adb shell dumpsys activity services $app | tee smoke/services.txt | grep -q 'isForeground=true'
-adb shell pidof $app
-if adb logcat -d | grep -A20 'FATAL EXCEPTION'; then exit 1; fi
+    adb shell input tap $xy
+    sleep 8
+}
+
+check_recording() {
+    adb exec-out screencap -p > "smoke/$1.png"
+    adb shell dumpsys activity services $app | tee smoke/services.txt | grep -q 'isForeground=true'
+    adb shell pidof $app
+    if adb logcat -d | grep -A20 'FATAL EXCEPTION'; then exit 1; fi
+}
+
+open_with ''
+adb exec-out screencap -p > smoke/open.png
+tap 'Começar a mapear'
+adb exec-out screencap -p > smoke/question.png
+tap 'Um app por vez'
+check_recording alone
+
+open_with '<boolean name="beside" value="true" /><string name="log_radio">AA:BB:CC:DD:EE:FF</string><int name="log_own_node" value="1" /><int name="log_spread_factor" value="11" />'
+tap 'Começar a mapear'
+check_recording beside

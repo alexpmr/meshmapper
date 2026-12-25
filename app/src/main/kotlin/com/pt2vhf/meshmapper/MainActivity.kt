@@ -31,7 +31,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -121,17 +123,20 @@ private fun MainScreen(app: MapperApp, setShare: (Boolean) -> Unit) {
     val recorder by RecorderService.state.collectAsStateWithLifecycle()
     val radio by app.settings.radio.collectAsStateWithLifecycle()
     val share by app.settings.share.collectAsStateWithLifecycle()
+    val beside by app.settings.besideOfficialApp.collectAsStateWithLifecycle()
     val coverage by remember { coverage(app.store) }.collectAsStateWithLifecycle(Coverage())
 
     var next by rememberSaveable { mutableStateOf(Next.RADIOS) }
     var choosing by rememberSaveable { mutableStateOf(false) }
     var asking by rememberSaveable { mutableStateOf(false) }
+    var askingBeside by rememberSaveable { mutableStateOf(false) }
     var denied by rememberSaveable { mutableStateOf(false) }
     var located by remember { mutableStateOf(context.has(ACCESS_FINE_LOCATION)) }
 
     fun proceed(to: Next) = when {
         to == Next.RADIOS -> choosing = true
         share == null -> asking = true
+        beside == null -> askingBeside = true
         else -> RecorderService.start(context)
     }
 
@@ -164,6 +169,15 @@ private fun MainScreen(app: MapperApp, setShare: (Boolean) -> Unit) {
             ) {
                 Text(stringResource(R.string.share), Modifier.weight(1f))
                 Switch(checked = share == true, onCheckedChange = null)
+            }
+            Row(
+                Modifier.fillMaxWidth().toggleable(beside == true, enabled = !recorder.running, role = Role.Switch) { on ->
+                    if (on) askingBeside = true else app.settings.setBesideOfficialApp(false)
+                }.padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(stringResource(R.string.beside), Modifier.weight(1f))
+                Switch(checked = beside == true, onCheckedChange = null, enabled = !recorder.running)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 when {
@@ -201,7 +215,9 @@ private fun MainScreen(app: MapperApp, setShare: (Boolean) -> Unit) {
         fun answer(on: Boolean) {
             asking = false
             setShare(on)
-            if (starting) RecorderService.start(context)
+            if (starting) {
+                if (beside == null) askingBeside = true else RecorderService.start(context)
+            }
         }
         AlertDialog(
             onDismissRequest = { asking = false },
@@ -209,6 +225,22 @@ private fun MainScreen(app: MapperApp, setShare: (Boolean) -> Unit) {
             text = { Text(stringResource(R.string.share_text)) },
             confirmButton = { TextButton(onClick = { answer(true) }) { Text(stringResource(R.string.share_yes)) } },
             dismissButton = { TextButton(onClick = { answer(false) }) { Text(stringResource(R.string.share_no)) } },
+        )
+    }
+    if (askingBeside) {
+        // Asked by the start button the first time, and by the switch after that.
+        val starting = beside == null && next == Next.RECORD && radio != null && !recorder.running
+        fun answer(on: Boolean) {
+            askingBeside = false
+            app.settings.setBesideOfficialApp(on)
+            if (starting) RecorderService.start(context)
+        }
+        AlertDialog(
+            onDismissRequest = { askingBeside = false },
+            title = { Text(stringResource(R.string.beside_title)) },
+            text = { Text(stringResource(R.string.beside_text), Modifier.verticalScroll(rememberScrollState())) },
+            confirmButton = { TextButton(onClick = { answer(true) }) { Text(stringResource(R.string.beside_yes)) } },
+            dismissButton = { TextButton(onClick = { answer(false) }) { Text(stringResource(R.string.beside_no)) } },
         )
     }
     if (denied) {
@@ -233,7 +265,7 @@ private fun statusText(state: RecorderState) = stringResource(
         Phase.IDLE -> R.string.status_idle
         Phase.CONNECTING -> R.string.status_connecting
         Phase.RECONNECTING -> R.string.status_reconnecting
-        Phase.FAILED -> R.string.status_failed
+        Phase.FAILED -> state.problem ?: R.string.status_failed
         Phase.CONNECTED -> if (state.hasFix) R.string.status_listening else R.string.status_waiting_gps
     },
 )

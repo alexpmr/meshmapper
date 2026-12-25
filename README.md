@@ -4,6 +4,17 @@ App Android que mapeia a cobertura de redes Meshtastic® de forma passiva. O cel
 
 Se você autorizar, as medições vão para o mapa público em [pt2vhf.com/meshmapper](https://www.pt2vhf.com/meshmapper): local, hora, RSSI, SNR e um código aleatório da instalação. Mensagens e identificação dos rádios não são enviadas.
 
+## Uso junto com o app oficial
+
+O app oficial não repassa os pacotes a outros apps, e um pacote lido por um app não chega ao outro. Por isso, com a opção "Usar junto com o app oficial", o app escuta só o registro de depuração do rádio, que vai para todos os apps conectados e traz RSSI e SNR de cada pacote ouvido.
+
+- Na primeira vez, com o app oficial desconectado, ele lê o número do nó e o preset LoRa e liga `security.debug_log_api_enabled`. O rádio reinicia uma vez.
+- Depois disso, nunca lê `fromradio` nem escreve em `toradio`, então os dois podem ficar conectados.
+- Ao mudar o preset LoRa do rádio, desligue a opção de log no rádio e comece de novo, para o app refazer a preparação.
+- Firmware compilado com `DEBUG_MUTE` não manda o registro.
+
+Sem a opção, o app lê os pacotes direto e precisa do rádio só para ele.
+
 ## O que conta como cobertura
 
 - Pacotes ouvidos por LoRa nos últimos 30 segundos. Ficam de fora os que vieram por MQTT, os do próprio rádio e os 15 segundos logo após a conexão, quando o rádio entrega o que tinha guardado.

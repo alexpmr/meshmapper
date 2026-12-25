@@ -8,7 +8,7 @@
     <string name="change_radio">Trocar rádio</string>
     <string name="cancel">Cancelar</string>
     <string name="scanning">Procurando rádios Meshtastic por perto…</string>
-    <string name="scan_hint">Feche ou desconecte o app oficial do Meshtastic, porque o rádio aceita só um app por vez. No primeiro uso, o Android pede o PIN do rádio.</string>
+    <string name="scan_hint">Na primeira conexão, desconecte o rádio no app oficial do Meshtastic. O Android pode pedir o PIN do rádio.</string>
     <string name="scan_failed">Não foi possível procurar rádios. Verifique se o Bluetooth está ligado.</string>
     <string name="unnamed_radio">Rádio sem nome</string>
 
@@ -30,6 +30,15 @@
     <string name="share_text">O app envia para pt2vhf.com o local e a hora em que ouviu a rede, a força do sinal e um código aleatório desta instalação. Não envia mensagens nem a identificação dos rádios.\n\nVocê pode desligar o envio quando quiser. Sem ele, tudo fica só neste celular.</string>
     <string name="share_yes">Enviar</string>
     <string name="share_no">Só neste celular</string>
+
+    <string name="beside">Usar junto com o app oficial</string>
+    <string name="beside_title">Usar junto com o app oficial?</string>
+    <string name="beside_text">Para os dois apps usarem o mesmo rádio, este liga no rádio a opção “API de log de depuração” (Debug log API), e o rádio reinicia uma vez. Deixe o app oficial desconectado só durante essa preparação.\n\nCom a opção ligada, o rádio manda seu registro interno, que pode incluir textos de mensagens, aos apps conectados por Bluetooth. Este app aproveita só a força do sinal de cada pacote. Para desfazer, desligue a opção no app oficial, em Segurança.\n\nSem isso, só um dos apps pode ficar conectado por vez.</string>
+    <string name="beside_yes">Ativar</string>
+    <string name="beside_no">Um app por vez</string>
+    <string name="problem_radio_in_use">Outro app está usando o rádio. Desconecte o rádio no app oficial do Meshtastic e tente de novo.</string>
+    <string name="problem_log_setup">O rádio não aceitou a preparação para uso junto com o app oficial. Tente de novo ou desligue essa opção.</string>
+    <string name="problem_log_silent">O rádio não está mandando o registro. Desconecte o app oficial e comece de novo para refazer a preparação.</string>
 
     <string name="legend_strong">Forte</string>
     <string name="legend_fair">Médio</string>

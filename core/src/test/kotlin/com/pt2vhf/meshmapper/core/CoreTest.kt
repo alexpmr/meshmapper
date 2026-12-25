@@ -57,6 +57,29 @@ class CoreTest {
     }
 
     @Test
+    fun `a reception in the radio's log becomes a sample`() {
+        val line = "Lora RX (id=0x1a2b3c4d fr=0xda639b54 to=0xffffffff, transport = 1, WantAck=0, HopLim=3 Ch=8 " +
+            "encrypted len=53 rxtime=1782500000 rxSNR=-7.25 rxRSSI=-104 hopStart=3 relay=0x54)\n"
+        val packet = receptionIn(line, NOW)!!
+        assertEquals(0xda639b54.toInt(), packet.from)
+        val sample = sample(packet)!!
+        assertEquals(-104, sample.rssi)
+        assertEquals(-7.25f, sample.snr)
+
+        // The firmware leaves out an SNR of exactly 0.
+        assertEquals(0f, receptionIn(line.replace(" rxSNR=-7.25", ""), NOW)!!.rx_snr)
+        assertNull(sample(receptionIn(line.replace(" hopStart", " via MQTT hopStart"), NOW)!!))
+        assertNull(sample(receptionIn(line.replace("da639b54", "%08x".format(OWN)), NOW)!!))
+    }
+
+    @Test
+    fun `other log lines report no reception`() {
+        assertNull(receptionIn("Started Tx (id=0x1a2b3c4d fr=0xda639b54 to=0xffffffff rxSNR=5 rxRSSI=-90)", NOW))
+        assertNull(receptionIn("Received text msg from=0xda639b54, msg=Lora RX (id=0x1 fr=0xda639b54 rxRSSI=-1)", NOW))
+        assertNull(receptionIn("Lora RX (id=0x1a2b3c4d fr=0xda639b54 to=0xffffffff, encrypted len=53)", NOW))
+    }
+
+    @Test
     fun `spread factor follows the preset or the custom setting`() {
         fun config(change: LoRaConfig.Builder.() -> Unit) = LoRaConfig.Builder().apply(change).build()
         assertEquals(11, null.spreadFactor())
