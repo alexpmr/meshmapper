@@ -1,0 +1,3 @@
+• O app pergunta antes de sair e encerra o mapeamento ao fechar.
+• Reconecta sozinho aos rádios que já funcionaram.
+• Mostra na tela por que um pacote não virou ponto no mapa.
