@@ -12,7 +12,14 @@ private const val FAIR_MARGIN_DB = 5f
 private const val STRONG_MARGIN_DB = 12f
 
 /** The corners of an area, in degrees. */
-data class Area(val south: Double, val west: Double, val north: Double, val east: Double)
+data class Area(val south: Double, val west: Double, val north: Double, val east: Double) {
+    operator fun plus(other: Area) = Area(
+        minOf(south, other.south),
+        minOf(west, other.west),
+        maxOf(north, other.north),
+        maxOf(east, other.east),
+    )
+}
 
 /** Keeps the clearest reading in each square of about 55 m, at the place where it was taken. Not thread-safe. */
 class CoverageGrid {

@@ -238,6 +238,10 @@ private fun MainScreen(app: MapperApp, covered: Boolean, setShare: (Boolean) -> 
         }
     }
     val camera = remember { MapCamera() }
+    // The place on screen is often where the phone is, so nothing is asked before the notice is accepted.
+    LaunchedEffect(accepted) {
+        if (accepted) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { showPublicCoverage(camera) }
+    }
     val density = LocalDensity.current
     val direction = LocalLayoutDirection.current
     val insets = WindowInsets.safeDrawing
@@ -251,7 +255,7 @@ private fun MainScreen(app: MapperApp, covered: Boolean, setShare: (Boolean) -> 
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 MapButton(R.drawable.ic_settings, R.string.settings) { configuring = true }
-                coverage.area?.let { area ->
+                listOfNotNull(coverage.area, camera.publicArea).reduceOrNull(Area::plus)?.let { area ->
                     MapButton(R.drawable.ic_frame, R.string.frame) {
                         with(density) {
                             val edge = 16.dp.roundToPx()
@@ -277,6 +281,9 @@ private fun MainScreen(app: MapperApp, covered: Boolean, setShare: (Boolean) -> 
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Legend()
+            if (camera.publicArea != null) {
+                Text(stringResource(R.string.legend_public), style = MaterialTheme.typography.labelMedium)
+            }
             Text(statusText(recorder), style = MaterialTheme.typography.titleMedium)
             Text(stringResource(R.string.counts, coverage.counts.total, coverage.counts.queued))
             if (recorder.phase == Phase.CONNECTED || recorder.last != null) Text(lastText(recorder.last))

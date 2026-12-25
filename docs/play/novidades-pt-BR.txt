@@ -1,3 +1,4 @@
+• O mapa agora mostra também as áreas cobertas pelos outros colaboradores.
 • Botão no mapa que enquadra toda a área coberta.
 • Botão que volta o mapa para a sua posição.
 • Aviso de versão nova mais confiável, com a situação também em Configurações.

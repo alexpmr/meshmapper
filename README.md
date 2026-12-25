@@ -8,9 +8,13 @@ No primeiro uso, o app explica o que coleta e pede o aceite. Depois, a menos que
 
 Ao abrir, e ao voltar para a tela depois de 12 horas, o app consulta `https://www.pt2vhf.com/update.php?product=meshmapper` e avisa se houver versão mais nova no Google Play. Sem internet, tenta de novo até conseguir, e as Configurações mostram o resultado. Uma cópia instalada por APK não é atualizada pelo Play, por causa da assinatura, então nela o aviso explica o que fazer em vez de abrir a loja. O app compara o `play.code` da resposta com o próprio versionCode. Só anuncie uma versão ali depois que os testadores puderem instalá-la. A biblioteca de atualização do Google não é software livre e não combina com a GPL do SDK do Meshtastic.
 
+## Cobertura de todos
+
+Depois do aceite, com o app na tela, o mapa também mostra as áreas do mapa público, atualizadas a cada minuto e sem contorno. As deste celular ficam por cima, com contorno. O app pede a `https://www.pt2vhf.com/meshmapper_data.php` só a região visível, arredondada para blocos de cerca de 5 km ou mais, sem medições nem o código da instalação. As cores usam o limite do LongFast, porque o mapa público não informa a configuração do rádio de cada área.
+
 ## Botões sobre o mapa
 
-A engrenagem abre as Configurações. O botão de enquadrar mostra toda a área coberta e só aparece quando há cobertura; os lugares onde nada foi ouvido não contam. O de posição volta a acompanhar o celular.
+A engrenagem abre as Configurações. O botão de enquadrar mostra toda a área coberta, por este celular e pelo mapa público, e só aparece quando há cobertura; os lugares onde nada foi ouvido não contam. O de posição volta a acompanhar o celular.
 
 ## Tela de abertura
 

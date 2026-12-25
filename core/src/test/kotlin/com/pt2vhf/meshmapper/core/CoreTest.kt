@@ -213,4 +213,43 @@ class CoreTest {
         grid.add(-15.7, -48.1, 14f)
         assertEquals(Area(-15.8, -48.1, -15.7, -47.9), grid.covered())
     }
+
+    @Test
+    fun `the public map is asked for whole blocks around what is on screen`() {
+        assertEquals(
+            "z=15&bbox=-47.900,-15.850,-47.850,-15.750",
+            publicCoverageQuery(Area(-15.81, -47.89, -15.79, -47.87), 14.0),
+        )
+        assertEquals(
+            publicCoverageQuery(Area(-15.81, -47.89, -15.79, -47.87), 14.0),
+            publicCoverageQuery(Area(-15.812, -47.888, -15.792, -47.868), 14.2),
+        )
+        assertEquals("z=1&bbox=-180.000,-90.000,179.999,89.999", publicCoverageQuery(Area(-85.0, -200.0, 85.0, 200.0), 0.0))
+    }
+
+    @Test
+    fun `the public coverage draws the clearest areas last`() {
+        val geoJson = publicCoverageGeoJson(
+            """{"cells":[[-15.8,-47.9,-73.8,5.8],[-15.7,-47.8,-120,-16]],"silent":[[-15.6,-47.7]],"truncated":false}""",
+        )!!
+        val drawn = Regex("\"quality\":\"(\\w+)\".*?\\[(.*?)]").findAll(geoJson).map { it.groupValues.drop(1) }.toList()
+        assertEquals(
+            listOf(
+                listOf("SILENT", "-47.700000,-15.600000"),
+                listOf("WEAK", "-47.800000,-15.700000"),
+                listOf("STRONG", "-47.900000,-15.800000"),
+            ),
+            drawn,
+        )
+        assertNull(publicCoverageGeoJson("""{"error":"bbox"}"""))
+        assertNull(publicCoverageGeoJson("<html>"))
+    }
+
+    @Test
+    fun `the public area joins the phone's own`() {
+        val area = publicCoverageArea("""{"cells":1,"bounds":[-47.81,-15.846,-47.809,-15.845]}""")!!
+        assertEquals(Area(-15.846, -47.81, -15.845, -47.809), area)
+        assertEquals(Area(-16.0, -47.81, -15.845, -47.0), area + Area(-16.0, -47.5, -15.9, -47.0))
+        assertNull(publicCoverageArea("""{"cells":0,"bounds":null}"""))
+    }
 }
