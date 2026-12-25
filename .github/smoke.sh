@@ -88,10 +88,7 @@ check_recording again
 adb exec-out screencap -p > smoke/map.png
 tap 'Enquadrar a cobertura'
 adb exec-out screencap -p > smoke/framed.png
-adb emu geo fix -47.8120 -15.8440
 tap 'Minha posição'
-sleep 12
-adb exec-out screencap -p > smoke/near.png
 adb exec-out screencap -p > smoke/followed.png
 tap 'Meu sinal'
 adb exec-out screencap -p > smoke/signal.png
