@@ -19,8 +19,8 @@ android {
         applicationId = "com.pt2vhf.meshmapper"
         minSdk = 26
         targetSdk = 37
-        versionCode = 6
-        versionName = "0.5.0"
+        versionCode = 7
+        versionName = "0.5.1"
         // The day this version was built, shown next to its number.
         val builtOn = LocalDate.now(ZoneId.of("America/Sao_Paulo")).format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))
         buildConfigField("String", "BUILT_ON", "\"$builtOn\"")

@@ -32,7 +32,7 @@ suspend fun newerVersion(): String? = withContext(Dispatchers.IO) {
         Log.i("Updates", "Could not look for a new version", e)
         return@withContext null
     }
-    newerVersionIn(reply, BuildConfig.VERSION_NAME)
+    newerVersionIn(reply, BuildConfig.VERSION_CODE)
 }
 
 fun Context.isFromPlay(): Boolean = PLAY == if (Build.VERSION.SDK_INT >= 30) {
