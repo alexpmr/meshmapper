@@ -146,7 +146,7 @@ private fun MainScreen(app: MapperApp, setShare: (Boolean) -> Unit) {
     }
 
     Column(Modifier.fillMaxSize()) {
-        CoverageMap(coverage.geoJson, located, Modifier.weight(1f).fillMaxWidth())
+        CoverageMap(coverage.geoJson, located, recorder.hasFix, Modifier.weight(1f).fillMaxWidth())
         Column(
             Modifier.navigationBarsPadding().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),

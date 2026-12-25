@@ -33,6 +33,8 @@ import org.maplibre.android.style.sources.GeoJsonSource
 
 private const val STYLE = "https://tiles.openfreemap.org/styles/liberty"
 private const val COVERAGE = "coverage"
+private const val FOLLOW_ZOOM = 14.0
+private const val FAR_ZOOM = 10.0
 
 val Quality.color
     get() = when (this) {
@@ -41,9 +43,12 @@ val Quality.color
         Quality.WEAK -> Color(0xFFDC2626)
     }
 
-/** The map with the coverage squares in [geoJson], and the phone's position once [locate] allows it. */
+/**
+ * The map with the coverage squares in [geoJson], and the phone's position once [locate] allows it. It moves in close
+ * when [hasFix] says the GPS has found the phone.
+ */
 @Composable
-fun CoverageMap(geoJson: String?, locate: Boolean, modifier: Modifier = Modifier) {
+fun CoverageMap(geoJson: String?, locate: Boolean, hasFix: Boolean, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val view = remember { MapView(context).apply { onCreate(null) } }
     var loaded by remember { mutableStateOf<Pair<MapLibreMap, Style>?>(null) }
@@ -81,6 +86,11 @@ fun CoverageMap(geoJson: String?, locate: Boolean, modifier: Modifier = Modifier
         val (map, style) = loaded ?: return@LaunchedEffect
         if (locate) follow(context, map, style)
     }
+    LaunchedEffect(loaded, locate, hasFix) {
+        val (map, _) = loaded ?: return@LaunchedEffect
+        // Following ignores its zoom when it starts before the first fix.
+        if (locate && hasFix && map.cameraPosition.zoom < FAR_ZOOM) map.locationComponent.zoomWhileTracking(FOLLOW_ZOOM)
+    }
     AndroidView(factory = { view }, modifier = modifier)
 }
 
@@ -109,6 +119,6 @@ private fun follow(context: Context, map: MapLibreMap, style: Style) {
     map.locationComponent.apply {
         activateLocationComponent(LocationComponentActivationOptions.builder(context, style).build())
         isLocationComponentEnabled = true
-        setCameraMode(CameraMode.TRACKING, 750L, 14.0, null, null, null)
+        setCameraMode(CameraMode.TRACKING, 750L, FOLLOW_ZOOM, null, null, null)
     }
 }
