@@ -39,9 +39,6 @@ sealed interface Reading {
     /** Reached the radio, or its sender's mesh, over the internet. */
     data object FromInternet : Reading
 
-    /** Repeated by another node, or not provably heard from the one that wrote it. */
-    data object Relayed : Reading
-
     /** Heard earlier, maybe somewhere else. */
     data object Old : Reading
 
@@ -50,13 +47,12 @@ sealed interface Reading {
     data object VaguePosition : Reading
 }
 
-/** Where to put [packet] on the map, which takes a live LoRa reception straight from its sender and a good fix. */
+/** Where to put [packet] on the map, which takes a live LoRa reception and a good fix. */
 fun readingOf(packet: MeshPacket, ownNode: Int, spreadFactor: Int, fix: Fix?, nowMillis: Long): Reading {
     val rssi = packet.rx_rssi ?: 0
     if (packet.from == ownNode) return Reading.NotHeard
     if (packet.via_mqtt || packet.transport_mechanism == MeshPacket.TransportMechanism.TRANSPORT_MQTT) return Reading.FromInternet
     if (rssi == 0 || !packet.cameOverLora()) return Reading.NotHeard
-    if (!packet.isDirect()) return Reading.Relayed
     // A radio that does not know the time yet leaves it out. The packet is live all the same, because the ones that
     // were waiting come right after connecting and are not counted.
     val heardAt = packet.rx_time?.takeIf { it != 0 }
@@ -77,18 +73,6 @@ fun readingOf(packet: MeshPacket, ownNode: Int, spreadFactor: Int, fix: Fix?, no
             marginDb = packet.rx_snr - snrLimit(spreadFactor),
         ),
     )
-}
-
-/**
- * Whether the sender itself transmitted what was heard. The first node to repeat a packet always takes one off its hop
- * limit and puts the last byte of its own number in relay_node. Firmware older than 2.3 sends no hop_start, which leaves
- * nothing to tell by.
- */
-private fun MeshPacket.isDirect(): Boolean {
-    if (hop_start == 0 || hop_limit != hop_start) return false
-    // The firmware writes a last byte of 0 as 0xff, and radios older than 2.6 do not fill the field in.
-    val sender = (from and 0xff).let { if (it == 0) 0xff else it }
-    return relay_node == 0 || relay_node == sender
 }
 
 private fun MeshPacket.cameOverLora() = when (transport_mechanism) {

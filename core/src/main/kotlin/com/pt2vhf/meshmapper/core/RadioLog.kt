@@ -2,12 +2,8 @@ package com.pt2vhf.meshmapper.core
 
 import org.meshtastic.proto.MeshPacket
 
-// What the firmware's printPacket() writes for each packet the LoRa chip receives. It leaves out the SNR,
-// the hop start and the relay when they are 0.
+// What the firmware's printPacket() writes for each packet the LoRa chip receives. It leaves out the SNR when that is 0.
 private val received = Regex("""Lora RX \(id=0x[0-9a-f]+ fr=0x([0-9a-f]{8}) .*""")
-private val hopLimit = Regex(""" HopLim=(\d+)""")
-private val hopStart = Regex(""" hopStart=(\d+)""")
-private val relay = Regex(""" relay=0x([0-9a-f]+)""")
 private val rssi = Regex(""" rxRSSI=(-?\d+)""")
 private val snr = Regex(""" rxSNR=([^ )]*)""")
 
@@ -25,9 +21,6 @@ fun receptionIn(line: String, nowMillis: Long): MeshPacket? {
         rx_rssi = rxRssi
         rx_snr = rxSnr
         rx_time = (nowMillis / 1000).toInt()
-        hop_limit = hopLimit.find(line)?.groupValues?.get(1)?.toIntOrNull() ?: 0
-        hop_start = hopStart.find(line)?.groupValues?.get(1)?.toIntOrNull() ?: 0
-        relay_node = relay.find(line)?.groupValues?.get(1)?.toIntOrNull(16) ?: 0
         via_mqtt = " via MQTT" in line
         transport_mechanism = MeshPacket.TransportMechanism.TRANSPORT_LORA
     }.build()

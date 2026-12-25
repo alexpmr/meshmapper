@@ -30,9 +30,8 @@
     <string name="status_failed">Não foi possível conectar ao rádio</string>
 
     <string name="counts">%1$d pacotes no mapa · %2$d na fila de envio</string>
-    <string name="none_heard">Nenhum pacote de outro rádio ainda. O ponto aparece quando seu rádio ouve outro nó diretamente, o que pode levar vários minutos.</string>
+    <string name="none_heard">Nenhum pacote de outro rádio ainda. O ponto aparece quando alguém da rede transmite, o que pode levar vários minutos.</string>
     <string name="last_from_internet">O último pacote veio pela internet (MQTT), por isso não foi marcado.</string>
-    <string name="last_relayed">O último pacote foi repetido por outro nó, por isso não foi marcado. Só contam os nós que seu rádio ouve diretamente.</string>
     <string name="last_old">O último pacote era antigo, ou a hora do rádio está errada, por isso não foi marcado.</string>
     <string name="last_no_position">Pacote ouvido, mas sem posição de GPS. Vá para um lugar aberto.</string>
     <string name="last_vague_position">Pacote ouvido, mas o GPS está com precisão pior que 50 m. Vá para um lugar aberto.</string>

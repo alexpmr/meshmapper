@@ -20,9 +20,6 @@ class CoreTest {
         rx_time = (NOW_S - 1).toInt()
         rx_rssi = -97
         rx_snr = 5.25f
-        hop_start = 3
-        hop_limit = 3
-        relay_node = 0x22
         transport_mechanism = TransportMechanism.TRANSPORT_LORA
         change()
     }.build()
@@ -48,12 +45,10 @@ class CoreTest {
     }
 
     @Test
-    fun `only what the sender itself transmitted counts`() {
-        assertEquals("repeated", Reading.Relayed, reading(packet { hop_limit = 2 }))
-        assertEquals("another node's byte", Reading.Relayed, reading(packet { relay_node = 0x23 }))
-        assertEquals("no hop start", Reading.Relayed, reading(packet { hop_start = 0; hop_limit = 0 }))
-        assertNotNull("no relay byte", sample(packet { relay_node = 0 }))
-        assertNotNull("sender ending in 00", sample(packet { from = 0x22222200; relay_node = 0xff }))
+    fun `a packet that a neighbour repeated by radio counts unless it came through MQTT`() {
+        val repeated: MeshPacket.Builder.() -> Unit = { hop_start = 3; hop_limit = 1; relay_node = 0x99 }
+        assertNotNull(sample(packet(repeated)))
+        assertEquals(Reading.FromInternet, reading(packet { repeated(); via_mqtt = true }))
     }
 
     @Test
@@ -83,9 +78,6 @@ class CoreTest {
         // The firmware leaves out an SNR of exactly 0.
         assertEquals(0f, receptionIn(line.replace(" rxSNR=-7.25", ""), NOW)!!.rx_snr)
         assertNull(sample(receptionIn(line.replace(" hopStart", " via MQTT hopStart"), NOW)!!))
-        assertEquals(Reading.Relayed, reading(receptionIn(line.replace("HopLim=3", "HopLim=2"), NOW)!!))
-        assertEquals(Reading.Relayed, reading(receptionIn(line.replace("relay=0x54", "relay=0x55"), NOW)!!))
-        assertEquals(Reading.Relayed, reading(receptionIn(line.replace(" hopStart=3", ""), NOW)!!))
         assertNull(sample(receptionIn(line.replace("da639b54", "%08x".format(OWN)), NOW)!!))
     }
 
