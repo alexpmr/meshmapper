@@ -6,7 +6,7 @@ No primeiro uso, o app explica o que coleta e pede o aceite. Depois, a menos que
 
 ## Versão nova
 
-Ao abrir, o app lê neste repositório a versão que está na `main` e avisa se houver uma mais nova no Google Play. A biblioteca de atualização do Google não é software livre e não combina com a GPL do SDK do Meshtastic. Mantenha `versionCode` e `versionName` em `app/build.gradle.kts`, no formato atual, e o repositório público.
+Ao abrir, o app consulta `https://www.pt2vhf.com/update.php?product=meshmapper` e avisa se houver versão mais nova no Google Play. Só anuncie uma versão ali depois que os testadores puderem instalá-la. A biblioteca de atualização do Google não é software livre e não combina com a GPL do SDK do Meshtastic.
 
 ## Rádios conhecidos
 

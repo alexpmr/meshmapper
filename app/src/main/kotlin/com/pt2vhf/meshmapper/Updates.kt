@@ -6,23 +6,21 @@ import android.content.Intent
 import android.os.Build
 import android.util.Log
 import androidx.core.net.toUri
-import com.pt2vhf.meshmapper.core.Release
-import com.pt2vhf.meshmapper.core.releaseIn
+import com.pt2vhf.meshmapper.core.newerVersionIn
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 
-// What is merged to main goes to Google Play by itself, so main's build script says what the newest version is. Google's
-// own update library is not free software, which does not go with the GPL of the Meshtastic SDK.
-private const val NEWEST = "https://raw.githubusercontent.com/alexpmr/meshmapper/main/app/build.gradle.kts"
+// Google's own update library is not free software, which does not go with the GPL of the Meshtastic SDK.
+private const val CATALOG = "https://www.pt2vhf.com/update.php?product=meshmapper"
 private const val PLAY = "com.android.vending"
 
 /** A version newer than this one, or null when there is none or it cannot be told now. */
-suspend fun newerRelease(): Release? = withContext(Dispatchers.IO) {
-    val script = try {
-        val connection = URL(NEWEST).openConnection() as HttpURLConnection
+suspend fun newerVersion(): String? = withContext(Dispatchers.IO) {
+    val reply = try {
+        val connection = URL(CATALOG).openConnection() as HttpURLConnection
         connection.connectTimeout = 10_000
         connection.readTimeout = 10_000
         try {
@@ -34,7 +32,7 @@ suspend fun newerRelease(): Release? = withContext(Dispatchers.IO) {
         Log.i("Updates", "Could not look for a new version", e)
         return@withContext null
     }
-    releaseIn(script)?.takeIf { it.code > BuildConfig.VERSION_CODE }
+    newerVersionIn(reply, BuildConfig.VERSION_NAME)
 }
 
 fun Context.isFromPlay(): Boolean = PLAY == if (Build.VERSION.SDK_INT >= 30) {

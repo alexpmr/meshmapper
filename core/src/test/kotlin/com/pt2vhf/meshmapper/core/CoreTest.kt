@@ -8,7 +8,6 @@ import org.junit.Test
 import org.meshtastic.proto.Config.LoRaConfig
 import org.meshtastic.proto.MeshPacket
 import org.meshtastic.proto.MeshPacket.TransportMechanism
-import java.io.File
 
 private const val NOW_S = 1_800_000_000L
 private const val NOW = NOW_S * 1000
@@ -189,10 +188,16 @@ class CoreTest {
     }
 
     @Test
-    fun `the newest version is read from the app's own build script`() {
-        val release = releaseIn(File("../app/build.gradle.kts").readText())!!
-        assertTrue(release.code >= 6)
-        assertTrue(release.name.matches(Regex("""\d+\.\d+\.\d+""")))
-        assertNull(releaseIn("404: Not Found"))
+    fun `only a newer version that is available is announced`() {
+        fun announced(version: String, status: String = "available") =
+            newerVersionIn("""{"schema":1,"product":"meshmapper","status":"$status","version":"$version"}""", "0.9.0")
+        assertEquals("0.10.0", announced("0.10.0"))
+        assertEquals("1.0", announced("1.0"))
+        assertNull(announced("0.9.0"))
+        assertNull(announced("0.8.9"))
+        assertNull(announced("0.10.0", status = "soon"))
+        assertNull(announced("new"))
+        assertNull(newerVersionIn("""{"error":"Produto invalido"}""", "0.9.0"))
+        assertNull(newerVersionIn("<html>", "0.9.0"))
     }
 }

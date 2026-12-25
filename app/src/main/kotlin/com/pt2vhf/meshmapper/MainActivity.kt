@@ -69,7 +69,6 @@ import androidx.lifecycle.withResumed
 import com.pt2vhf.meshmapper.core.CoverageGrid
 import com.pt2vhf.meshmapper.core.Quality
 import com.pt2vhf.meshmapper.core.Reading
-import com.pt2vhf.meshmapper.core.Release
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.catch
@@ -148,7 +147,7 @@ private fun MainScreen(app: MapperApp, setShare: (Boolean) -> Unit, quit: () -> 
     var next by rememberSaveable { mutableStateOf(Next.RADIOS) }
     var choosing by rememberSaveable { mutableStateOf(false) }
     var notice by rememberSaveable { mutableStateOf(if (app.settings.accepted.value) null else Notice.RADIO) }
-    var newer by remember { mutableStateOf<Release?>(null) }
+    var newer by remember { mutableStateOf<String?>(null) }
     var checked by rememberSaveable { mutableStateOf(false) }
     var configuring by rememberSaveable { mutableStateOf(false) }
     var denied by rememberSaveable { mutableStateOf(false) }
@@ -185,7 +184,7 @@ private fun MainScreen(app: MapperApp, setShare: (Boolean) -> Unit, quit: () -> 
     }
     LaunchedEffect(Unit) {
         if (checked) return@LaunchedEffect
-        newer = newerRelease()
+        newer = newerVersion()
         checked = true
     }
     BackHandler { quitting = true }
@@ -266,13 +265,13 @@ private fun MainScreen(app: MapperApp, setShare: (Boolean) -> Unit, quit: () -> 
             onDismiss = { configuring = false },
         )
     }
-    newer?.takeIf { accepted }?.let { release ->
+    newer?.takeIf { accepted }?.let { version ->
         AlertDialog(
             onDismissRequest = { newer = null },
             title = { Text(stringResource(R.string.update_title)) },
             text = {
                 val byHand = if (context.isFromPlay()) "" else stringResource(R.string.update_by_hand)
-                Text(stringResource(R.string.update_text, release.name, BuildConfig.VERSION_NAME) + byHand)
+                Text(stringResource(R.string.update_text, version, BuildConfig.VERSION_NAME) + byHand)
             },
             confirmButton = {
                 TextButton(onClick = {
