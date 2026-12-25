@@ -20,6 +20,9 @@ class CoreTest {
         rx_time = (NOW_S - 1).toInt()
         rx_rssi = -97
         rx_snr = 5.25f
+        hop_start = 3
+        hop_limit = 3
+        relay_node = 0x22
         transport_mechanism = TransportMechanism.TRANSPORT_LORA
         change()
     }.build()
@@ -42,6 +45,15 @@ class CoreTest {
         assertEquals(Reading.NotHeard, reading(packet { rx_rssi = 0 }))
         assertEquals(Reading.Old, reading(packet { rx_time = (NOW_S - 31).toInt() }))
         assertEquals(Reading.Old, reading(packet { rx_time = (NOW_S + 6).toInt() }))
+    }
+
+    @Test
+    fun `only what the sender itself transmitted counts`() {
+        assertEquals("repeated", Reading.Relayed, reading(packet { hop_limit = 2 }))
+        assertEquals("another node's byte", Reading.Relayed, reading(packet { relay_node = 0x23 }))
+        assertEquals("no hop start", Reading.Relayed, reading(packet { hop_start = 0; hop_limit = 0 }))
+        assertNotNull("no relay byte", sample(packet { relay_node = 0 }))
+        assertNotNull("sender ending in 00", sample(packet { from = 0x22222200; relay_node = 0xff }))
     }
 
     @Test
@@ -71,6 +83,9 @@ class CoreTest {
         // The firmware leaves out an SNR of exactly 0.
         assertEquals(0f, receptionIn(line.replace(" rxSNR=-7.25", ""), NOW)!!.rx_snr)
         assertNull(sample(receptionIn(line.replace(" hopStart", " via MQTT hopStart"), NOW)!!))
+        assertEquals(Reading.Relayed, reading(receptionIn(line.replace("HopLim=3", "HopLim=2"), NOW)!!))
+        assertEquals(Reading.Relayed, reading(receptionIn(line.replace("relay=0x54", "relay=0x55"), NOW)!!))
+        assertEquals(Reading.Relayed, reading(receptionIn(line.replace(" hopStart=3", ""), NOW)!!))
         assertNull(sample(receptionIn(line.replace("da639b54", "%08x".format(OWN)), NOW)!!))
     }
 

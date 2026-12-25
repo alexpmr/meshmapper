@@ -292,6 +292,7 @@ private fun statusText(state: RecorderState) = stringResource(
 private fun lastText(last: Reading?) = when (last) {
     is Reading.Placed -> stringResource(R.string.last_heard, last.sample.rssi, last.sample.snr)
     Reading.FromInternet -> stringResource(R.string.last_from_internet)
+    Reading.Relayed -> stringResource(R.string.last_relayed)
     Reading.Old -> stringResource(R.string.last_old)
     Reading.NoPosition -> stringResource(R.string.last_no_position)
     Reading.VaguePosition -> stringResource(R.string.last_vague_position)
