@@ -7,6 +7,8 @@ trap 'adb logcat -d > smoke/logcat.txt' EXIT
 adb root
 adb wait-for-device
 adb install app.apk
+# Dialogs about other apps of a slow emulator would cover this one; its own failures are looked for in the log.
+adb shell settings put global hide_error_dialogs 1
 for p in ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION BLUETOOTH_SCAN BLUETOOTH_CONNECT POST_NOTIFICATIONS; do
     adb shell pm grant $app android.permission.$p
 done
@@ -32,7 +34,10 @@ tap() {
     adb shell uiautomator dump /sdcard/ui.xml && adb pull /sdcard/ui.xml smoke/ui.xml
     xy=$(python3 - "$1" <<'P'
 import re, sys, xml.etree.ElementTree as e
-n = next(n for n in e.parse('smoke/ui.xml').iter('node') if n.get('text') == sys.argv[1])
+nodes = list(e.parse('smoke/ui.xml').iter('node'))
+n = next((n for n in nodes if n.get('text') == sys.argv[1]), None)
+if n is None:
+    sys.exit(f"{sys.argv[1]!r} is not on screen: " + ' | '.join(f"{n.get('package')}: {n.get('text')}" for n in nodes if n.get('text')))
 a, b, c, d = map(int, re.findall(r'\d+', n.get('bounds')))
 print((a + c) // 2, (b + d) // 2)
 P
@@ -45,7 +50,7 @@ check_recording() {
     adb exec-out screencap -p > "smoke/$1.png"
     adb shell dumpsys activity services $app | tee smoke/services.txt | grep -q 'isForeground=true'
     adb shell pidof $app
-    if adb logcat -d | grep -A20 'FATAL EXCEPTION'; then exit 1; fi
+    if adb logcat -d | grep -A20 "FATAL EXCEPTION\|ANR in $app"; then exit 1; fi
 }
 
 # First use: the two notices, then the recording starts.
