@@ -55,7 +55,7 @@ jobs:
         if: always()
         run: |
           for n in splash map framed followed settings; do
-            convert smoke/$n.png -resize 25% -quality 60 $n.jpg && echo "IMG $n $(base64 -w0 $n.jpg)"
+            if [ -f smoke/$n.png ]; then echo "IMG $n"; base64 -w 4000 smoke/$n.png; echo "END $n"; fi
           done
       - uses: actions/upload-artifact@v4
         if: always()

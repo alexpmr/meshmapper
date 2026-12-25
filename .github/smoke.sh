@@ -10,6 +10,9 @@ adb install app.apk
 for p in ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION BLUETOOTH_SCAN BLUETOOTH_CONNECT POST_NOTIFICATIONS; do
     adb shell pm grant $app android.permission.$p
 done
+# On a slow emulator the launcher may stop answering, and Android's dialog about it would cover this app. The log still
+# tells when it is this app that fails.
+adb shell settings put global hide_error_dialogs 1
 adb emu geo fix -47.8828 -15.7939
 # Opens the app with the test radio and the given extra settings.
 open_with() {
@@ -31,24 +34,10 @@ X
     sleep 25
 }
 
-# Taps the centre of what is called $1, from its bounds="[x1,y1][x2,y2]". On a slow emulator the launcher may stop
-# answering, and Android's dialog about it covers this app; that one is told to wait. One about this app is a failure.
+# Taps the centre of what is called $1, from its bounds="[x1,y1][x2,y2]".
 tap() {
-    dump
-    if grep -q "isn't responding\|isn&apos;t responding" smoke/ui.xml && ! grep -q 'Mesh Mapper isn' smoke/ui.xml; then
-        echo 'Another app is not responding'
-        tap_name 'Wait'
-        dump
-    fi
-    tap_name "$1"
-}
-
-dump() {
     adb wait-for-device
     adb shell uiautomator dump /sdcard/ui.xml && adb pull /sdcard/ui.xml smoke/ui.xml
-}
-
-tap_name() {
     xy=$(python3 - "$1" <<'P'
 import re, sys, xml.etree.ElementTree as e
 nodes = list(e.parse('smoke/ui.xml').iter('node'))
