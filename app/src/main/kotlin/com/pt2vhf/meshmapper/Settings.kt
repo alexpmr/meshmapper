@@ -2,6 +2,7 @@ package com.pt2vhf.meshmapper
 
 import android.content.Context
 import androidx.core.content.edit
+import com.pt2vhf.meshmapper.core.LoraSettings
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -25,15 +26,15 @@ class Settings(context: Context) {
     /** The radios that have connected, the latest first. */
     val knownRadios: StateFlow<List<Radio>> = _knownRadios.asStateFlow()
 
-    private val _share = MutableStateFlow(if (prefs.contains("share")) prefs.getBoolean("share", false) else null)
+    private val _share = MutableStateFlow(prefs.getBoolean("share", true))
 
-    /** Whether readings go to the public map; null until the person has answered. */
-    val share: StateFlow<Boolean?> = _share.asStateFlow()
+    /** Whether readings go to the public map. Nothing is recorded before [accepted], so nothing is sent either. */
+    val share: StateFlow<Boolean> = _share.asStateFlow()
 
-    private val _besideOfficialApp = MutableStateFlow(if (prefs.contains("beside")) prefs.getBoolean("beside", false) else null)
+    private val _accepted = MutableStateFlow(prefs.getBoolean("accepted", false))
 
-    /** Whether to listen in a way that leaves the radio usable by the official app; null until the person has answered. */
-    val besideOfficialApp: StateFlow<Boolean?> = _besideOfficialApp.asStateFlow()
+    /** Whether the person has accepted what the app collects and what it changes on the radio. */
+    val accepted: StateFlow<Boolean> = _accepted.asStateFlow()
 
     /** Random, and tied to nothing but this installation. */
     val installId: String
@@ -42,39 +43,55 @@ class Settings(context: Context) {
                 ?: UUID.randomUUID().toString().also { prefs.edit { putString("install_id", it) } }
         }
 
-    fun setRadio(radio: Radio) {
-        prefs.edit { putString("radio", radio.address).putString("radio_name", radio.name) }
+    fun setRadio(radio: Radio?) {
+        prefs.edit { putString("radio", radio?.address).putString("radio_name", radio?.name) }
         _radio.value = radio
     }
 
-    fun setBesideOfficialApp(on: Boolean) {
-        prefs.edit { putBoolean("beside", on) }
-        _besideOfficialApp.value = on
+    fun accept() {
+        prefs.edit { putBoolean("accepted", true) }
+        _accepted.value = true
     }
 
     /** Null when the radio at [address] has not been set up to send its log. */
     fun logSetup(address: String): LogSetup? =
-        if (!prefs.contains("log_node_$address")) null
-        else LogSetup(prefs.getInt("log_node_$address", 0), prefs.getInt("log_sf_$address", 0))
+        // Versions before 0.5.0 did not keep the preset, so they have to read it once more.
+        if (!prefs.contains("log_preset_$address")) null
+        else LogSetup(
+            prefs.getInt("log_node_$address", 0),
+            LoraSettings(prefs.getInt("log_sf_$address", 0), prefs.getString("log_preset_$address", null)),
+        )
 
     fun setLogSetup(address: String, setup: LogSetup?) = prefs.edit {
         if (setup == null) {
             remove("log_node_$address")
             remove("log_sf_$address")
+            remove("log_preset_$address")
         } else {
             putInt("log_node_$address", setup.ownNode)
-            putInt("log_sf_$address", setup.spreadFactor)
+            putInt("log_sf_$address", setup.lora.spreadFactor)
+            putString("log_preset_$address", setup.lora.preset)
         }
+    }
+
+    /** Drops the radio at [address], and what was read from it. */
+    fun forgetRadio(address: String) {
+        saveKnown(_knownRadios.value.filter { it.address != address })
+        setLogSetup(address, null)
+        if (radio.value?.address == address) setRadio(_knownRadios.value.firstOrNull())
     }
 
     /** Puts a radio that has just connected ahead of the others, and makes it the chosen one. */
     fun rememberRadio(radio: Radio) {
-        val known = listOf(radio) + _knownRadios.value.filter { it.address != radio.address }
+        saveKnown(listOf(radio) + _knownRadios.value.filter { it.address != radio.address })
+        setRadio(radio)
+    }
+
+    private fun saveKnown(known: List<Radio>) {
         prefs.edit {
             putString("known_radios", known.joinToString("\n") { "${it.address} ${it.name.orEmpty().replace('\n', ' ')}" })
         }
         _knownRadios.value = known
-        setRadio(radio)
     }
 
     /** The chosen radio, then the others that have worked. One chosen for the first time is tried alone. */

@@ -6,12 +6,13 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import com.pt2vhf.meshmapper.core.CoverageGrid
 import com.pt2vhf.meshmapper.core.Sample
+import com.pt2vhf.meshmapper.core.Signal
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /** Every reading, and which ones still have to reach the site. Calls block; keep them off the main thread. */
-class SampleStore(context: Context) : SQLiteOpenHelper(context, "samples.db", null, 1) {
+class SampleStore(context: Context) : SQLiteOpenHelper(context, "samples.db", null, 2) {
     private val _version = MutableStateFlow(0)
 
     /** Changes whenever the stored readings or the queue do. */
@@ -22,13 +23,21 @@ class SampleStore(context: Context) : SQLiteOpenHelper(context, "samples.db", nu
             """CREATE TABLE sample (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 time INTEGER NOT NULL, lat REAL NOT NULL, lon REAL NOT NULL, acc REAL NOT NULL,
-                rssi INTEGER NOT NULL, snr REAL NOT NULL, margin REAL NOT NULL,
+                rssi INTEGER, snr REAL, margin REAL, hops INTEGER, preset TEXT,
                 queued INTEGER NOT NULL)""",
         )
         db.execSQL("CREATE INDEX sample_queued ON sample(id) WHERE queued = 1")
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    /** Version 1 had neither places where nothing was heard, nor hops, nor preset. */
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        db.execSQL("DROP INDEX sample_queued")
+        db.execSQL("ALTER TABLE sample RENAME TO sample_1")
+        onCreate(db)
+        val columns = "id, time, lat, lon, acc, rssi, snr, margin, queued"
+        db.execSQL("INSERT INTO sample ($columns) SELECT $columns FROM sample_1")
+        db.execSQL("DROP TABLE sample_1")
+    }
 
     /** [queue] marks the reading for upload; one recorded while sharing is off is never sent later. */
     fun add(sample: Sample, queue: Boolean) {
@@ -37,9 +46,11 @@ class SampleStore(context: Context) : SQLiteOpenHelper(context, "samples.db", nu
             put("lat", sample.lat)
             put("lon", sample.lon)
             put("acc", sample.accuracyM)
-            put("rssi", sample.rssi)
-            put("snr", sample.snr)
-            put("margin", sample.marginDb)
+            put("rssi", sample.signal?.rssi)
+            put("snr", sample.signal?.snr)
+            put("margin", sample.signal?.marginDb)
+            put("hops", sample.signal?.hops)
+            put("preset", sample.preset)
             put("queued", if (queue) 1 else 0)
         }
         writableDatabase.insertOrThrow("sample", null, row)
@@ -48,7 +59,7 @@ class SampleStore(context: Context) : SQLiteOpenHelper(context, "samples.db", nu
 
     /** The oldest [limit] readings still to send, by id. */
     fun queued(limit: Int): Map<Long, Sample> = readableDatabase.rawQuery(
-        "SELECT id, time, lat, lon, acc, rssi, snr, margin FROM sample WHERE queued = 1 ORDER BY id LIMIT $limit",
+        "SELECT id, time, lat, lon, acc, rssi, snr, margin, hops, preset FROM sample WHERE queued = 1 ORDER BY id LIMIT $limit",
         null,
     ).use { c ->
         buildMap {
@@ -56,8 +67,9 @@ class SampleStore(context: Context) : SQLiteOpenHelper(context, "samples.db", nu
                 put(
                     c.getLong(0),
                     Sample(
-                        c.getLong(1), c.getDouble(2), c.getDouble(3), c.getFloat(4),
-                        c.getInt(5), c.getFloat(6), c.getFloat(7),
+                        c.getLong(1), c.getDouble(2), c.getDouble(3), c.getFloat(4), c.getString(9),
+                        if (c.isNull(5)) null
+                        else Signal(c.getInt(5), c.getFloat(6), c.getFloat(7), if (c.isNull(8)) null else c.getInt(8)),
                     ),
                 )
             }
@@ -71,7 +83,7 @@ class SampleStore(context: Context) : SQLiteOpenHelper(context, "samples.db", nu
     }
 
     fun counts(): Counts = readableDatabase.rawQuery(
-        "SELECT (SELECT COUNT(*) FROM sample), (SELECT COUNT(*) FROM sample WHERE queued = 1)",
+        "SELECT (SELECT COUNT(rssi) FROM sample), (SELECT COUNT(*) FROM sample WHERE queued = 1)",
         null,
     ).use { c ->
         c.moveToFirst()
@@ -86,7 +98,7 @@ class SampleStore(context: Context) : SQLiteOpenHelper(context, "samples.db", nu
         var last = afterId
         while (c.moveToNext()) {
             last = c.getLong(0)
-            grid.add(c.getDouble(1), c.getDouble(2), c.getFloat(3))
+            grid.add(c.getDouble(1), c.getDouble(2), if (c.isNull(3)) null else c.getFloat(3))
         }
         last
     }
@@ -94,4 +106,5 @@ class SampleStore(context: Context) : SQLiteOpenHelper(context, "samples.db", nu
     private fun changed() = synchronized(_version) { _version.value++ }
 }
 
+/** [total] counts packets heard; [queued] also has the places where nothing was. */
 data class Counts(val total: Int = 0, val queued: Int = 0)

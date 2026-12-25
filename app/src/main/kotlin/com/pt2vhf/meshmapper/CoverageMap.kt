@@ -2,6 +2,7 @@ package com.pt2vhf.meshmapper
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.view.Gravity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -26,8 +27,7 @@ import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.expressions.Expression
-import org.maplibre.android.style.layers.FillLayer
-import org.maplibre.android.style.layers.LineLayer
+import org.maplibre.android.style.layers.CircleLayer
 import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.sources.GeoJsonSource
 
@@ -36,15 +36,23 @@ private const val COVERAGE = "coverage"
 private const val FOLLOW_ZOOM = 14.0
 private const val FAR_ZOOM = 10.0
 
+// Half the spacing of the readings kept, so that neighbours touch. It does not stand for how far the signal reaches.
+private const val SPOT_RADIUS_M = 27.5f
+private const val SPOT_MIN_PX = 4f
+
+/** Screen pixels to a metre at the equator, at zoom 22. */
+private const val PX_PER_M_AT_22 = 53.59f
+
 val Quality.color
     get() = when (this) {
         Quality.STRONG -> Color(0xFF15803D)
         Quality.FAIR -> Color(0xFFF59E0B)
         Quality.WEAK -> Color(0xFFDC2626)
+        Quality.SILENT -> Color(0xFF64748B)
     }
 
 /**
- * The map with the coverage squares in [geoJson], and the phone's position once [locate] allows it. It moves in close
+ * The map with the coverage spots in [geoJson], and the phone's position once [locate] allows it. It moves in close
  * when [hasFix] says the GPS has found the phone.
  */
 @Composable
@@ -71,6 +79,8 @@ fun CoverageMap(geoJson: String?, locate: Boolean, hasFix: Boolean, modifier: Mo
     }
     LaunchedEffect(view) {
         view.getMapAsync { map ->
+            // The settings button is at the other corner.
+            map.uiSettings.compassGravity = Gravity.TOP or Gravity.START
             map.cameraPosition = CameraPosition.Builder().target(LatLng(-15.8, -47.9)).zoom(3.0).build()
             map.setStyle(STYLE) { style ->
                 addCoverage(style)
@@ -98,19 +108,26 @@ private fun addCoverage(style: Style) {
     val color = Expression.match(
         Expression.get("quality"),
         Expression.color(Quality.WEAK.color.toArgb()),
-        *listOf(Quality.STRONG, Quality.FAIR)
+        *listOf(Quality.STRONG, Quality.FAIR, Quality.SILENT)
             .map { Expression.stop(it.name, Expression.color(it.color.toArgb())) }
             .toTypedArray(),
     )
     style.addSource(GeoJsonSource(COVERAGE))
-    style.addLayer(
-        FillLayer("coverage-fill", COVERAGE)
-            .withProperties(PropertyFactory.fillColor(color), PropertyFactory.fillOpacity(0.55f)),
+    // Grows with the map from a dot that stays visible when zoomed out.
+    val radius = Expression.interpolate(
+        Expression.exponential(2f),
+        Expression.zoom(),
+        Expression.stop(12f, SPOT_MIN_PX),
+        Expression.stop(22f, Expression.product(Expression.get("stretch"), Expression.literal(SPOT_RADIUS_M * PX_PER_M_AT_22))),
     )
-    // The outline keeps its width on screen, so squares stay visible when zoomed out.
     style.addLayer(
-        LineLayer("coverage-line", COVERAGE)
-            .withProperties(PropertyFactory.lineColor(color), PropertyFactory.lineWidth(2.5f)),
+        CircleLayer("coverage-spots", COVERAGE).withProperties(
+            PropertyFactory.circleColor(color),
+            PropertyFactory.circleRadius(radius),
+            PropertyFactory.circleOpacity(0.45f),
+            PropertyFactory.circleStrokeColor(color),
+            PropertyFactory.circleStrokeWidth(2f),
+        ),
     )
 }
 

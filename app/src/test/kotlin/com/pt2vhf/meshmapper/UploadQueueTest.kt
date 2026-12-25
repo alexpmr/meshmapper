@@ -4,6 +4,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.work.ListenableWorker.Result
 import androidx.work.testing.TestWorkerBuilder
 import com.pt2vhf.meshmapper.core.Sample
+import com.pt2vhf.meshmapper.core.Signal
 import com.sun.net.httpserver.HttpServer
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -41,18 +42,19 @@ class UploadQueueTest {
         }
         server.start()
         app.uploadUrl = "http://127.0.0.1:${server.address.port}/"
-        app.settings.setShare(true)
     }
 
     @After
     fun tearDown() = server.stop(0)
 
     private fun add(count: Int, queue: Boolean = true) = repeat(count) {
-        app.store.add(Sample(1_800_000_000_000, -15.79, -47.88, 8f, -97, 5.25f, 22.75f), queue)
+        app.store.add(Sample(1_800_000_000_000, -15.79, -47.88, 8f, "LONG_FAST", Signal(-97, 5.25f, 22.75f, 0)), queue)
     }
 
-    private fun upload() =
-        TestWorkerBuilder.from(app, UploadWorker::class.java, Executors.newSingleThreadExecutor()).build().doWork()
+    private fun upload(accepted: Boolean = true): Result {
+        if (accepted) app.settings.accept()
+        return TestWorkerBuilder.from(app, UploadWorker::class.java, Executors.newSingleThreadExecutor()).build().doWork()
+    }
 
     @Test
     fun `everything queued goes out in batches of 200`() {
@@ -93,5 +95,15 @@ class UploadQueueTest {
         upload()
         assertEquals(1, bodies.single().split("\"t\":").size - 1)
         assertEquals(Counts(total = 3, queued = 0), app.store.counts())
+    }
+
+    @Test
+    fun `nothing goes out before the notice is accepted`() {
+        add(1)
+        assertTrue(app.settings.share.value)
+        assertEquals(Result.success(), upload(accepted = false))
+        assertTrue(bodies.isEmpty())
+        upload()
+        assertEquals(1, bodies.size)
     }
 }

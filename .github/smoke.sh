@@ -13,6 +13,8 @@ done
 adb emu geo fix -47.8828 -15.7939
 # Opens the app with the test radio and the given extra settings.
 open_with() {
+    # The emulator's connection may drop for a moment on a busy machine.
+    adb wait-for-device
     adb shell am force-stop $app
     cat > prefs.xml <<X
 <?xml version='1.0' encoding='utf-8' standalone='yes' ?>
@@ -24,15 +26,35 @@ X
     adb push prefs.xml $data/shared_prefs/settings.xml
     adb shell "chown -R \$(stat -c %u:%g $data) $data/shared_prefs && restorecon -R $data/shared_prefs"
     adb shell am start -W -n $app/.MainActivity
+    sleep 2
+    adb exec-out screencap -p > smoke/splash.png
     sleep 25
 }
 
-# Taps the centre of the text $1, from its bounds="[x1,y1][x2,y2]".
+# Taps the centre of what is called $1, from its bounds="[x1,y1][x2,y2]". On a slow emulator the launcher may stop
+# answering, and Android's dialog about it covers this app; that one is told to wait. One about this app is a failure.
 tap() {
+    dump
+    if grep -q "isn't responding\|isn&apos;t responding" smoke/ui.xml && ! grep -q 'Mesh Mapper isn' smoke/ui.xml; then
+        echo 'Another app is not responding'
+        tap_name 'Wait'
+        dump
+    fi
+    tap_name "$1"
+}
+
+dump() {
+    adb wait-for-device
     adb shell uiautomator dump /sdcard/ui.xml && adb pull /sdcard/ui.xml smoke/ui.xml
+}
+
+tap_name() {
     xy=$(python3 - "$1" <<'P'
 import re, sys, xml.etree.ElementTree as e
-n = next(n for n in e.parse('smoke/ui.xml').iter('node') if n.get('text') == sys.argv[1])
+nodes = list(e.parse('smoke/ui.xml').iter('node'))
+n = next((n for n in nodes if sys.argv[1] in (n.get('text'), n.get('content-desc'))), None)
+if n is None:
+    sys.exit(f"{sys.argv[1]!r} is not on screen: " + ' | '.join(f"{n.get('package')}: {n.get('text')}" for n in nodes if n.get('text')))
 a, b, c, d = map(int, re.findall(r'\d+', n.get('bounds')))
 print((a + c) // 2, (b + d) // 2)
 P
@@ -42,22 +64,33 @@ P
 }
 
 check_recording() {
+    adb wait-for-device
     adb exec-out screencap -p > "smoke/$1.png"
     adb shell dumpsys activity services $app | tee smoke/services.txt | grep -q 'isForeground=true'
     adb shell pidof $app
-    if adb logcat -d | grep -A20 'FATAL EXCEPTION'; then exit 1; fi
+    if adb logcat -d | grep -A20 "FATAL EXCEPTION\|ANR in $app"; then exit 1; fi
 }
 
+# First use: the two notices, then the recording starts.
 open_with ''
-adb exec-out screencap -p > smoke/open.png
-tap 'Começar a mapear'
-adb exec-out screencap -p > smoke/question.png
-tap 'Um app por vez'
-check_recording alone
+adb exec-out screencap -p > smoke/notice-radio.png
+tap 'Continuar'
+adb exec-out screencap -p > smoke/notice-location.png
+tap 'Aceitar'
+check_recording first
 
 # With radios that have worked before, recording starts by itself.
-open_with '<boolean name="beside" value="true" /><string name="known_radios">AA:BB:CC:DD:EE:FF Teste&#10;AA:BB:CC:DD:EE:00 Outro</string><int name="log_node_AA:BB:CC:DD:EE:FF" value="1" /><int name="log_sf_AA:BB:CC:DD:EE:FF" value="11" />'
-check_recording beside
+open_with '<boolean name="accepted" value="true" /><string name="known_radios">AA:BB:CC:DD:EE:FF Teste&#10;AA:BB:CC:DD:EE:00 Outro</string><int name="log_node_AA:BB:CC:DD:EE:FF" value="1" /><int name="log_sf_AA:BB:CC:DD:EE:FF" value="11" /><string name="log_preset_AA:BB:CC:DD:EE:FF">LONG_FAST</string>'
+check_recording again
+tap 'Configurações'
+adb exec-out screencap -p > smoke/settings.png
+tap 'Fechar'
+
+# Changing the radio while recording goes on with the other one.
+tap 'Configurações'
+tap 'Outro'
+check_recording switched
+adb shell cat /data/data/$app/shared_prefs/settings.xml | grep -q '<string name="radio">AA:BB:CC:DD:EE:00<'
 
 adb shell input keyevent BACK
 sleep 3

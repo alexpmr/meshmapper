@@ -24,12 +24,13 @@ class CoreTest {
         change()
     }.build()
 
-    private fun reading(packet: MeshPacket, fix: Fix? = FIX) = readingOf(packet, OWN, 11, fix, NOW)
+    private fun reading(packet: MeshPacket, fix: Fix? = FIX) = readingOf(packet, OWN, LoraSettings(11, "LONG_FAST"), fix, NOW)
     private fun sample(packet: MeshPacket) = (reading(packet) as? Reading.Placed)?.sample
 
     @Test
     fun `a live packet becomes a sample at the phone's position`() {
-        assertEquals(Sample(NOW, FIX.lat, FIX.lon, 8f, -97, 5.25f, 22.75f), sample(packet()))
+        val signal = Signal(-97, 5.25f, 22.75f, hops = null)
+        assertEquals(Sample(NOW, FIX.lat, FIX.lon, 8f, "LONG_FAST", signal), sample(packet()))
     }
 
     @Test
@@ -37,10 +38,18 @@ class CoreTest {
         assertEquals(Reading.NotHeard, reading(packet { from = OWN }))
         assertEquals(Reading.FromInternet, reading(packet { via_mqtt = true }))
         assertEquals(Reading.FromInternet, reading(packet { transport_mechanism = TransportMechanism.TRANSPORT_MQTT }))
+        assertEquals(Reading.NotHeard, reading(packet { transport_mechanism = TransportMechanism.TRANSPORT_MULTICAST_UDP }))
         assertEquals(Reading.NotHeard, reading(packet { rx_rssi = null }))
         assertEquals(Reading.NotHeard, reading(packet { rx_rssi = 0 }))
         assertEquals(Reading.Old, reading(packet { rx_time = (NOW_S - 31).toInt() }))
         assertEquals(Reading.Old, reading(packet { rx_time = (NOW_S + 6).toInt() }))
+    }
+
+    @Test
+    fun `a packet that a neighbour repeated by radio counts unless it came through MQTT`() {
+        val repeated: MeshPacket.Builder.() -> Unit = { hop_start = 3; hop_limit = 1; relay_node = 0x99 }
+        assertNotNull(sample(packet(repeated)))
+        assertEquals(Reading.FromInternet, reading(packet { repeated(); via_mqtt = true }))
     }
 
     @Test
@@ -64,8 +73,7 @@ class CoreTest {
         val packet = receptionIn(line, NOW)!!
         assertEquals(0xda639b54.toInt(), packet.from)
         val sample = sample(packet)!!
-        assertEquals(-104, sample.rssi)
-        assertEquals(-7.25f, sample.snr)
+        assertEquals(Signal(-104, -7.25f, 10.25f, hops = 0), sample.signal)
 
         // The firmware leaves out an SNR of exactly 0.
         assertEquals(0f, receptionIn(line.replace(" rxSNR=-7.25", ""), NOW)!!.rx_snr)
@@ -81,35 +89,92 @@ class CoreTest {
     }
 
     @Test
-    fun `spread factor follows the preset or the custom setting`() {
-        fun config(change: LoRaConfig.Builder.() -> Unit) = LoRaConfig.Builder().apply(change).build()
-        assertEquals(11, null.spreadFactor())
-        assertEquals(7, config { use_preset = true; modem_preset = LoRaConfig.ModemPreset.SHORT_FAST }.spreadFactor())
-        assertEquals(9, config { use_preset = false; spread_factor = 9 }.spreadFactor())
-        assertEquals(-17.5f, snrLimit(11), 0f)
-        assertEquals(-20f, snrLimit(12), 0f)
+    fun `hops tell a direct packet from a repeated one`() {
+        fun hops(start: Int, limit: Int, relay: Int) =
+            sample(packet { hop_start = start; hop_limit = limit; relay_node = relay })!!.signal!!.hops
+        assertEquals(0, hops(3, 3, 0x22))
+        assertEquals("old radio", 0, hops(3, 3, 0))
+        assertEquals("repeated without losing a hop", 1, hops(3, 3, 0x99))
+        assertEquals(2, hops(3, 1, 0x99))
+        assertEquals("no hop start", null, hops(0, 0, 0))
     }
 
     @Test
-    fun `nearby readings share a square that keeps the clearest`() {
+    fun `LoRa settings follow the preset or the custom setting`() {
+        fun config(change: LoRaConfig.Builder.() -> Unit) = LoRaConfig.Builder().apply(change).build()
+        assertEquals(LoraSettings(11, null), null.settings())
+        assertEquals(LoraSettings(11, "LONG_FAST"), config { use_preset = true }.settings())
+        assertEquals(
+            LoraSettings(9, "MEDIUM_FAST"),
+            config { use_preset = true; modem_preset = LoRaConfig.ModemPreset.MEDIUM_FAST }.settings(),
+        )
+        assertEquals(LoraSettings(8, "CUSTOM"), config { use_preset = false; spread_factor = 8 }.settings())
+        assertEquals(
+            LoraSettings(9, "MEDIUM_FAST"),
+            presetSetIn("Set radio: region=ANZ, name=MediumFast, config=4, ch=20, power=22\n"),
+        )
+        assertNull(presetSetIn("Radio freq=916.250, config.lora.frequency_offset=0.000"))
+    }
+
+    @Test
+    fun `ten quiet minutes in one place are a silence`() {
+        /** Feeds a fix every 10 s from [from] to [to] and returns when silences were reported, in seconds. */
+        fun SilenceWatch.stay(from: Int, to: Int, listening: Boolean = true, at: Fix = FIX) =
+            (from..to step 10).filter { onFix(at.copy(timeMillis = NOW + it * 1000L), listening) }
+
+        assertEquals(listOf(600, 1200), SilenceWatch().stay(0, 1500))
+
+        val interrupted = SilenceWatch()
+        interrupted.stay(0, 500)
+        interrupted.onReception()
+        assertEquals(listOf(1110), interrupted.stay(510, 1200))
+
+        val moved = SilenceWatch()
+        moved.stay(0, 500)
+        assertEquals(emptyList<Int>(), moved.stay(510, 1000, at = FIX.copy(lat = FIX.lat + 0.001)))
+
+        val offline = SilenceWatch()
+        offline.stay(0, 500)
+        offline.stay(510, 510, listening = false)
+        assertEquals(emptyList<Int>(), offline.stay(520, 1000))
+
+        val noGps = SilenceWatch()
+        noGps.stay(0, 500)
+        assertEquals("gap without a fix", emptyList<Int>(), noGps.stay(600, 1100))
+        assertEquals("vague fix", emptyList<Int>(), SilenceWatch().stay(0, 900, at = FIX.copy(accuracyM = 60f)))
+    }
+
+    @Test
+    fun `nearby readings share a spot where the clearest was heard`() {
         val grid = CoverageGrid()
         grid.add(-15.79390, -47.88280, 2f)
         grid.add(-15.79391, -47.88281, 20f)
         grid.add(-15.79392, -47.88282, 6f)
         assertEquals(1, grid.size)
         assertTrue(grid.toGeoJson().contains("\"STRONG\""))
+        assertTrue(grid.toGeoJson().contains("[-47.882810,-15.793910]"))
         grid.add(-15.80000, -47.88280, 2f)
         assertEquals(2, grid.size)
         assertTrue(grid.toGeoJson().contains("\"WEAK\""))
+
+        grid.add(-15.79390, -47.88280, null)
+        grid.add(-15.81000, -47.88280, null)
+        assertEquals(1, Regex("SILENT").findAll(grid.toGeoJson()).count())
+        grid.add(-15.81000, -47.88280, -3f)
+        assertEquals(0, Regex("SILENT").findAll(grid.toGeoJson()).count())
     }
 
     @Test
     fun `the upload body matches the site's format`() {
-        val sample = Sample(NOW + 999, -15.7938891, -47.8827784, 8.04f, -97, 5.25f, 0f)
+        val heard = Sample(NOW + 999, -15.7938891, -47.8827784, 8.04f, "LONG_FAST", Signal(-97, 5.25f, 0f, 2))
+        val unknown = heard.copy(preset = null, signal = Signal(-97, 5.25f, 0f, null))
+        val place = """"t":1800000000,"lat":-15.79389,"lon":-47.88278,"acc":8.0"""
         assertEquals(
             """{"schema":1,"install_id":"id","app_version":"0.1.0","samples":[""" +
-                """{"t":1800000000,"lat":-15.79389,"lon":-47.88278,"acc":8.0,"rssi":-97,"snr":5.25}]}""",
-            uploadBody("id", "0.1.0", listOf(sample)),
+                """{$place,"rssi":-97,"snr":5.25,"preset":"LONG_FAST","hops":2},""" +
+                """{$place,"rssi":-97,"snr":5.25},""" +
+                """{$place,"preset":"LONG_FAST","silent":true}]}""",
+            uploadBody("id", "0.1.0", listOf(heard, unknown, heard.copy(signal = null))),
         )
     }
 
@@ -120,5 +185,19 @@ class CoreTest {
         assertEquals(UploadResult.REFUSED, uploadResult(400, ""))
         assertEquals(UploadResult.REFUSED, uploadResult(413, ""))
         for (status in listOf(404, 429, 500, 503)) assertEquals(UploadResult.RETRY, uploadResult(status, ""))
+    }
+
+    @Test
+    fun `only a version on Play with a higher code is announced`() {
+        fun announced(play: String) =
+            newerVersionIn("""{"schema":1,"product":"meshmapper","status":"unpublished","version":null$play}""", 7)
+        assertEquals("0.6.0", announced(""","play":{"version":"0.6.0","code":8,"url":"https://play.google.com/"}"""))
+        assertNull(announced(""","play":{"version":"0.5.1","code":7}"""))
+        assertNull(announced(""","play":{"version":"0.3.0","code":3}"""))
+        assertNull(announced(""","play":{"version":"0.6.0"}"""))
+        assertNull(announced(""","play":null"""))
+        assertNull(announced(""))
+        assertNull(newerVersionIn("""{"error":"Produto invalido"}""", 7))
+        assertNull(newerVersionIn("<html>", 7))
     }
 }

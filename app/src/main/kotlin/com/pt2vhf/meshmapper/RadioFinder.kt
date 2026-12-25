@@ -10,14 +10,13 @@ import kotlin.time.Duration.Companion.seconds
 private val PREFERRED_WAIT = 10.seconds
 
 /**
- * The first of [radios] that is in range, waiting until one is. With [shared], a radio that the official app holds
- * counts as in range, because it stops advertising while connected.
+ * The first of [radios] that is in range, waiting until one is. A radio that the official app holds counts as in
+ * range, because it stops advertising while connected.
  */
-suspend fun Context.findRadio(radios: List<Radio>, shared: Boolean): Radio {
+suspend fun Context.findRadio(radios: List<Radio>): Radio {
     val preferred = radios.first()
     if (radios.size == 1) return preferred
-    val seen = mutableSetOf<String>()
-    if (shared) radios.map { it.address }.filterTo(seen) { isRadioInUse(it) }
+    val seen = radios.map { it.address }.filterTo(mutableSetOf()) { isRadioInUse(it) }
     if (preferred.address !in seen) {
         withTimeoutOrNull(PREFERRED_WAIT) {
             BleScanner.scan().first {
