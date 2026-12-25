@@ -63,7 +63,7 @@ fun Splash(onEnd: () -> Unit) {
         // On a wide screen the blank top of the picture is left out, so that the rest is larger.
         val wide = maxWidth > maxHeight
         val height = min(maxWidth * (ART_HEIGHT / ART_WIDTH), maxHeight / if (wide) 0.8f else 1f)
-        val top = maxHeight / 2 - height * if (wide) 0.58f else 0.5f
+        val top = maxHeight / 2 - height * if (wide) 0.61f else 0.5f
         Image(
             painterResource(R.drawable.splash_art),
             contentDescription = stringResource(R.string.app_name),
