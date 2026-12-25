@@ -618,12 +618,23 @@ fun Section(@StringRes title: Int) = Text(
 
 @Composable
 private fun RadioDialog(onPick: (Radio) -> Unit, onDismiss: () -> Unit) {
-    val found = remember { mutableStateMapOf<String, Radio>() }
+    val context = LocalContext.current
+    val found = remember { mutableStateMapOf<String, FoundRadio>() }
     var failed by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         BleScanner.scan().catch { failed = true }.collect { radio ->
             // Some advertisements leave the name out; keep the one already seen.
-            found[radio.address] = Radio(radio.address, radio.name ?: found[radio.address]?.name)
+            val name = radio.name ?: found[radio.address]?.radio?.name
+            found[radio.address] = FoundRadio(Radio(radio.address, name), Link.NEARBY)
+        }
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            for (radio in context.radiosOfThisPhone()) {
+                // One heard in the scan is free, unless some app has connected to it since.
+                if (radio.link == Link.IN_USE || found[radio.radio.address]?.link != Link.NEARBY) found[radio.radio.address] = radio
+            }
+            delay(2_000)
         }
     }
     AlertDialog(
@@ -633,13 +644,19 @@ private fun RadioDialog(onPick: (Radio) -> Unit, onDismiss: () -> Unit) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(stringResource(if (failed) R.string.scan_failed else R.string.scanning))
                 LazyColumn(Modifier.heightIn(max = 240.dp)) {
-                    items(found.values.sortedBy { it.address }, key = { it.address }) { radio ->
+                    items(found.values.sortedBy { it.radio.address }, key = { it.radio.address }) { (radio, link) ->
                         Column(Modifier.fillMaxWidth().clickable { onPick(radio) }.padding(vertical = 12.dp)) {
                             Text(radio.name ?: stringResource(R.string.unnamed_radio))
                             Text(radio.address, style = MaterialTheme.typography.bodySmall)
+                            when (link) {
+                                Link.NEARBY -> null
+                                Link.PAIRED -> R.string.radio_paired
+                                Link.IN_USE -> R.string.radio_in_use
+                            }?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall) }
                         }
                     }
                 }
+                Text(stringResource(R.string.scan_missing), style = MaterialTheme.typography.bodySmall)
                 Text(stringResource(R.string.scan_hint), style = MaterialTheme.typography.bodySmall)
             }
         },

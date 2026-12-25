@@ -130,6 +130,11 @@ tap 'Fechar'
 adb exec-out screencap -p > smoke/dark.png
 adb shell dumpsys window | grep -q 'KEEP_SCREEN_ON'
 
+tap 'Configurações'
+tap 'Procurar outro rádio'
+adb exec-out screencap -p > smoke/radios.png
+tap 'Cancelar'
+
 # Changing the radio while recording goes on with the other one.
 tap 'Configurações'
 tap 'Outro'

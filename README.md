@@ -40,7 +40,7 @@ Aparece por 5 segundos quando o app abre, no estilo do PT2VHF SDR Tool. A conex�
 
 ## Rádios conhecidos
 
-O app guarda os rádios que já conectaram. Ao abrir, começa a mapear com o último usado; se ele não aparecer em 10 segundos, usa o próximo que estiver por perto. Um rádio escolhido pela primeira vez é tentado sozinho. A engrenagem sobre o mapa abre as Configurações, onde dá para trocar de rádio, mesmo durante o mapeamento, e esquecer os que não usa mais. O botão Voltar pergunta antes de sair, e sair encerra o mapeamento.
+O app guarda os rádios que já conectaram. Ao abrir, começa a mapear com o último usado; se ele não aparecer em 10 segundos, usa o próximo que estiver por perto. Um rádio escolhido pela primeira vez é tentado sozinho. Um rádio conectado para de se anunciar no Bluetooth, então a lista de escolha junta à busca os que este celular já tem conectados, por qualquer app, ou pareados. A engrenagem sobre o mapa abre as Configurações, onde dá para trocar de rádio, mesmo durante o mapeamento, e esquecer os que não usa mais. O botão Voltar pergunta antes de sair, e sair encerra o mapeamento.
 
 ## Uso junto com o app oficial
 

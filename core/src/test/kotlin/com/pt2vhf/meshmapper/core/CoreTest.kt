@@ -8,6 +8,7 @@ import org.junit.Test
 import org.meshtastic.proto.Config.LoRaConfig
 import org.meshtastic.proto.Data
 import org.meshtastic.proto.DeviceMetrics
+import org.meshtastic.proto.LogRecord
 import org.meshtastic.proto.MeshPacket
 import org.meshtastic.proto.MeshPacket.TransportMechanism
 import org.meshtastic.proto.PortNum
@@ -314,5 +315,24 @@ class CoreTest {
         assertEquals("2027-01-15T08:00:00Z,-15.790000,-47.880000,8.0,LONG_FAST,-97,5.25,2\n", csvLine(sample))
         assertEquals("2027-01-15T08:00:00Z,-15.790000,-47.880000,8.0,,,,\n", csvLine(sample.copy(preset = null, signal = null)))
         assertEquals(csvLine(sample).count { it == ',' }, CSV_HEADER.count { it == ',' })
+    }
+
+    @Test
+    fun `a log line split over notifications is put together`() {
+        val long = "Lora RX (id=0x1a2b3c4d fr=0xda639b54 to=0xffffffff, WantAck=0, HopLim=3 Ch=8 rxSNR=-7.25 rxRSSI=-104)"
+        fun record(line: String) = LogRecord.ADAPTER.encode(LogRecord.Builder().message(line).source("RadioIf").build())
+        val pieces = LogPieces()
+        assertEquals("short", pieces.add(record("short")))
+        val split = record(long).asList().chunked(40).map { it.toByteArray() }
+        assertEquals(List(split.size - 1) { null } + long, split.map(pieces::add))
+        // The end of a record is lost, and the next one still counts.
+        assertNull(pieces.add(split[0]))
+        assertEquals("next", pieces.add(record("next")))
+    }
+
+    @Test
+    fun `radios are told from other devices by the name`() {
+        assertTrue(listOf("Meshtastic_ab12", "PT2V_0f3c", "\uD83D\uDCE1_9b54").all(::isRadioName))
+        assertTrue(listOf(null, "", "JBL Flip 5", "Mi Band_ABCD", "_ab12").none(::isRadioName))
     }
 }

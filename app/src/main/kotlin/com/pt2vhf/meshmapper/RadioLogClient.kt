@@ -8,6 +8,7 @@ import android.util.Log
 import com.juul.kable.Peripheral
 import com.juul.kable.State
 import com.juul.kable.toIdentifier
+import com.pt2vhf.meshmapper.core.LogPieces
 import com.pt2vhf.meshmapper.core.LoraSettings
 import com.pt2vhf.meshmapper.core.settings
 import kotlinx.coroutines.NonCancellable
@@ -18,7 +19,6 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.meshtastic.proto.LogRecord
 import org.meshtastic.sdk.AdminResult
 import org.meshtastic.sdk.InMemoryStorageProvider
 import org.meshtastic.sdk.RadioClient
@@ -26,7 +26,6 @@ import org.meshtastic.sdk.setSecurityConfig
 import org.meshtastic.sdk.transport.ble.BleConstants
 import org.meshtastic.sdk.transport.ble.BleResilience
 import org.meshtastic.sdk.transport.ble.BleTransport
-import java.io.IOException
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
@@ -73,7 +72,7 @@ suspend fun setUpLog(address: String): LogSetup? {
 }
 
 /**
- * Gives [onLine] each line of the radio's log until cancelled, or null for one that arrived cut, reconnecting as needed. It only subscribes to
+ * Gives [onLine] each line of the radio's log until cancelled, or null for a piece of one that is not whole, reconnecting as needed. It only subscribes to
  * notifications: reading or writing the packet characteristics would take messages away from the official app.
  */
 suspend fun followLog(address: String, onPhase: (Phase) -> Unit, onLine: suspend (String?) -> Unit) {
@@ -106,6 +105,7 @@ suspend fun followLog(address: String, onPhase: (Phase) -> Unit, onLine: suspend
 /** Returns once the connection drops. */
 private suspend fun Peripheral.listen(onLine: suspend (String?) -> Unit) = coroutineScope {
     val records = launch {
+        val pieces = LogPieces()
         var heard = false
         val silence = launch {
             delay(MAX_SILENCE)
@@ -114,13 +114,7 @@ private suspend fun Peripheral.listen(onLine: suspend (String?) -> Unit) = corou
         observe(BleConstants.LOGRADIO).collect { bytes ->
             heard = true
             silence.cancel()
-            // A line longer than one notification arrives cut and does not decode.
-            val record = try {
-                LogRecord.ADAPTER.decode(bytes)
-            } catch (_: IOException) {
-                null
-            }
-            onLine(record?.message)
+            onLine(pieces.add(bytes))
         }
     }
     state.first { it is State.Disconnected }

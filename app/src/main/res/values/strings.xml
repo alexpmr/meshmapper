@@ -14,6 +14,9 @@
     <string name="cancel">Cancelar</string>
     <string name="scanning">Procurando rádios Meshtastic por perto…</string>
     <string name="scan_hint">Na primeira conexão, desconecte o rádio no app oficial do Meshtastic. O Android pode pedir o PIN do rádio.</string>
+    <string name="scan_missing">Seu rádio não aparece? Ele some da lista enquanto está conectado a outro celular, tablet ou computador. Desconecte-o lá e confira se o Bluetooth do rádio está ligado.</string>
+    <string name="radio_in_use">Em uso por outro app deste celular</string>
+    <string name="radio_paired">Já pareado com este celular</string>
     <string name="scan_failed">Não foi possível procurar rádios. Verifique se o Bluetooth está ligado.</string>
     <string name="unnamed_radio">Rádio sem nome</string>
 

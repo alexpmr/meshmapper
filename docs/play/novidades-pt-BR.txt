@@ -1,6 +1,7 @@
+• A lista agora mostra o rádio que está em uso no app oficial.
 • Histórico: cada recepção com hora e sinal. Toque para ver o lugar no mapa ou exporte em CSV.
 • Ruído de fundo estimado, agora e por hora, em “Meu sinal”.
 • Bateria do rádio e precisão do GPS na tela.
 • Mapa escuro e mapas para usar sem internet.
-• Opções: tela sempre ligada, som ao ouvir a rede e som ao perder o rádio.
+• Opções: tela sempre ligada e sons.
 • Da 0.8.0: cobertura dos outros colaboradores no mapa, “Meu sinal” e “Minhas estatísticas”.
