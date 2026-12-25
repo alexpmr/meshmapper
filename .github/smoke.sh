@@ -61,7 +61,7 @@ scroll() {
 
 # Taps what is called $1 in a dialog, scrolling down to it.
 reach() {
-    for _ in 1 2 3 4 5 6 7 8; do
+    for _ in $(seq 20); do
         adb shell uiautomator dump /sdcard/ui.xml && adb pull /sdcard/ui.xml smoke/ui.xml
         if grep -qF "\"$1\"" smoke/ui.xml; then break; fi
         scroll

@@ -224,11 +224,13 @@ class RecorderService : Service() {
     private suspend fun recordFrom(address: String, fix: StateFlow<Fix?>, onPhase: (Phase) -> Unit) {
         if (isUsbAddress(address)) recordFromCable(address, fix, onPhase)
         val settings = (application as MapperApp).settings
-        val setup = settings.logSetup(address) ?: run {
-            waitUntilFree(address, onPhase)
-            setUpLog(address)?.also { settings.setLogSetup(address, it) }
-        }
-        if (setup != null) {
+        var known = settings.logSetup(address)
+        var prepared = false
+        while (true) {
+            val setup = known ?: prepareLog(address, onPhase)?.also {
+                settings.setLogSetup(address, it)
+                prepared = true
+            } ?: break
             try {
                 var current: LogSetup = setup
                 val onLogPhase = { phase: Phase ->
@@ -244,11 +246,16 @@ class RecorderService : Service() {
                 }
             } catch (e: SilentLogException) {
                 Log.i("Recorder", "The radio sends no log", e)
-                // The setting may have been turned off or the radio reset, so the next start sets it up again.
+                // The setting may have been turned off or the radio reset. If it was just set up, there is no log to be had.
                 settings.setLogSetup(address, null)
+                known = null
+                if (prepared) break
             }
         }
-        waitUntilFree(address, onPhase)
+        // Reading the packets for good takes messages away from the official app, so this waits for as long as it takes.
+        do {
+            val free = waitUntilFree(address, ASK_AGAIN_MS, onPhase)
+        } while (!free)
         recordFromClient(radioClient(address), fix, onPhase)
     }
 
@@ -315,13 +322,35 @@ class RecorderService : Service() {
         }
     }
 
-    /** Asks the person to disconnect the official app only if it stays, as Android takes a moment to let go of a radio. */
-    private suspend fun waitUntilFree(address: String, onPhase: (Phase) -> Unit) {
+    /**
+     * Sets up the log, which takes a moment of the radio to itself. Android also calls a radio connected when only Android
+     * itself holds it, with every app closed, so after asking for a while this tries all the same.
+     */
+    private suspend fun prepareLog(address: String, onPhase: (Phase) -> Unit): LogSetup? {
+        var ask = ASK_FIRST_MS
+        while (!waitUntilFree(address, ask, onPhase)) {
+            ask = ASK_AGAIN_MS
+            try {
+                return withTimeout(PREPARE_TIMEOUT_MS) { setUpLog(address) }
+            } catch (e: Exception) {
+                currentCoroutineContext().ensureActive()
+                Log.i("Recorder", "The radio in use could not be set up", e)
+            }
+        }
+        return setUpLog(address)
+    }
+
+    /**
+     * Whether the radio is free, asking the person for up to [askMs] to disconnect the official app. That is only if it
+     * stays, as Android takes a moment to let go of a radio.
+     */
+    private suspend fun waitUntilFree(address: String, askMs: Long, onPhase: (Phase) -> Unit): Boolean {
         withTimeoutOrNull(5_000) { while (isRadioInUse(address)) delay(500) }
-        if (!isRadioInUse(address)) return
+        if (!isRadioInUse(address)) return true
         onPhase(Phase.IN_USE)
-        while (isRadioInUse(address)) delay(1_000)
+        withTimeoutOrNull(askMs) { while (isRadioInUse(address)) delay(1_000) }
         onPhase(Phase.CONNECTING)
+        return !isRadioInUse(address)
     }
 
     /**
@@ -453,6 +482,9 @@ class RecorderService : Service() {
 
     companion object {
         private const val CHANNEL = "recording"
+        private const val ASK_FIRST_MS = 10_000L
+        private const val ASK_AGAIN_MS = 60_000L
+        private const val PREPARE_TIMEOUT_MS = 45_000L
         private const val MAX_LOG_GAP_MS = 120_000L
         private const val SEND_TIMEOUT_MS = 10_000L
         private const val ACTION_STOP = "stop"

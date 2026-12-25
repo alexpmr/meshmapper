@@ -293,13 +293,13 @@ private fun MainScreen(app: MapperApp, covered: Boolean, setShare: (Boolean) -> 
                         with(density) {
                             val edge = 16.dp.roundToPx()
                             // Room for these buttons, so that they cover no spot.
-                            val end = 72.dp.roundToPx()
+                            val side = 72.dp.roundToPx()
                             camera.frame(
                                 area,
                                 intArrayOf(
-                                    insets.getLeft(density, direction) + edge,
+                                    insets.getLeft(density, direction) + side,
                                     insets.getTop(density) + edge,
-                                    insets.getRight(density, direction) + end,
+                                    insets.getRight(density, direction) + side,
                                     edge,
                                 ),
                             )
@@ -307,6 +307,9 @@ private fun MainScreen(app: MapperApp, covered: Boolean, setShare: (Boolean) -> 
                     }
                 }
                 if (recorder.hasFix) MapButton(R.drawable.ic_my_location, R.string.my_location) { camera.follow() }
+            }
+            // At the other corner, as the space above the panel is too low for four in a column.
+            Box(Modifier.align(Alignment.TopStart).safeDrawingPadding().padding(12.dp)) {
                 MapButton(
                     if (headingUp) R.drawable.ic_heading_up else R.drawable.ic_north_up,
                     if (headingUp) R.string.turn_north_up else R.string.turn_heading_up,
@@ -361,8 +364,9 @@ private fun MainScreen(app: MapperApp, covered: Boolean, setShare: (Boolean) -> 
         RadioDialog(
             onPick = {
                 app.settings.setRadio(it)
-                // Choosing a radio by hand reads its settings again, in case they changed while the app was closed.
-                app.settings.setLogSetup(it.address, null)
+                // Choosing a radio by hand reads its settings again, in case they changed while the app was closed. That
+                // needs the radio to itself, so one in use goes on with the settings already known.
+                if (it.isUsb || !context.isRadioInUse(it.address)) app.settings.setLogSetup(it.address, null)
                 choosing = false
                 request(Next.RECORD)
             },

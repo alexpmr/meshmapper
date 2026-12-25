@@ -38,7 +38,7 @@
 
     <string name="status_idle">Parado</string>
     <string name="status_searching">Procurando os rádios que você já usou…</string>
-    <string name="status_in_use">Desconecte o rádio no app oficial do Meshtastic para preparar o uso junto. O mapeamento começa sozinho depois.</string>
+    <string name="status_in_use">Desconecte o rádio no app oficial do Meshtastic para preparar o uso junto. Se ele já está fechado, aguarde: o app tenta mesmo assim em alguns segundos. Se o aviso continuar, reinicie o rádio.</string>
     <string name="status_cable">Ligue o rádio pelo cabo USB e permita o acesso quando o Android perguntar.</string>
     <string name="status_private">Área privada: nada é gravado aqui</string>
     <string name="status_connecting">Conectando ao rádio…</string>

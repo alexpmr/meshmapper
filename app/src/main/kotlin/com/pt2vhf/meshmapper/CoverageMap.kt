@@ -3,9 +3,6 @@ package com.pt2vhf.meshmapper
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Color
-import android.view.Gravity
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -16,8 +13,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -181,8 +176,8 @@ fun CoverageMap(
     }
     LaunchedEffect(view) {
         view.getMapAsync { map ->
-            // The settings button is at the other corner.
-            map.uiSettings.compassGravity = Gravity.TOP or Gravity.START
+            // The orientation button takes its place.
+            map.uiSettings.isCompassEnabled = false
             map.cameraPosition = CameraPosition.Builder().target(LatLng(-15.8, -47.9)).zoom(3.0).build()
             camera.map = map
             ready = map
@@ -197,13 +192,6 @@ fun CoverageMap(
             addCoverage(style, palette)
             loaded = map to style
         }
-    }
-    val density = LocalDensity.current
-    val top = WindowInsets.safeDrawing.getTop(density)
-    LaunchedEffect(loaded, top) {
-        val (map, _) = loaded ?: return@LaunchedEffect
-        val margin = with(density) { 12.dp.roundToPx() }
-        map.uiSettings.setCompassMargins(margin, top + margin, margin, margin)
     }
     LaunchedEffect(loaded, geoJson) {
         val (_, style) = loaded ?: return@LaunchedEffect
