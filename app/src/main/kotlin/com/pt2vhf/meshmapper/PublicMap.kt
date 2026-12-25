@@ -53,7 +53,7 @@ suspend fun siteText(path: String): String? = withContext(Dispatchers.IO) {
             connection.disconnect()
         }
     } catch (e: IOException) {
-        Log.i("Site", "No answer", e)
+        Log.i("Site", "No answer: $path", e)
         null
     }
 }
