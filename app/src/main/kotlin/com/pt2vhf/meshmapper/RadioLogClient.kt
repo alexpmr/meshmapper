@@ -17,7 +17,6 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import org.meshtastic.proto.LogRecord
 import org.meshtastic.sdk.AdminResult
 import org.meshtastic.sdk.InMemoryStorageProvider
@@ -33,6 +32,9 @@ import kotlin.time.Duration.Companion.seconds
 private val RETRY_DELAY = 5.seconds
 private val MAX_SILENCE = 2.minutes
 
+/** The radio stayed connected and sent no log at all: the setting is off, or its firmware was built without the log. */
+class SilentLogException : Exception()
+
 /** What the log alone does not say about a radio, read once while no other app was using it. */
 data class LogSetup(val ownNode: Int, val spreadFactor: Int)
 
@@ -47,8 +49,11 @@ fun radioClient(address: String): RadioClient = RadioClient.Builder()
 fun Context.isRadioInUse(address: String): Boolean =
     getSystemService(BluetoothManager::class.java).getConnectedDevices(BluetoothProfile.GATT).any { it.address == address }
 
-/** Turns on the radio's debug log over Bluetooth, which restarts the radio unless it was already on. */
-suspend fun setUpLog(address: String): LogSetup {
+/**
+ * Turns on the radio's debug log over Bluetooth, which restarts the radio unless it was already on. Null when the radio
+ * refuses, as a managed one may.
+ */
+suspend fun setUpLog(address: String): LogSetup? {
     val client = radioClient(address)
     try {
         client.connect()
@@ -57,7 +62,7 @@ suspend fun setUpLog(address: String): LogSetup {
             val result = client.admin.setSecurityConfig { newBuilder().debug_log_api_enabled(true).build() }
             if (result !is AdminResult.Success) {
                 Log.w("RadioLog", "The radio did not accept the log setting: $result")
-                throw RecorderProblem(R.string.problem_log_setup)
+                return null
             }
         }
         return LogSetup(config.myInfo.my_node_num, config.configs.firstNotNullOfOrNull { it.lora }.spreadFactor())
@@ -80,7 +85,7 @@ suspend fun followLog(address: String, onPhase: (Phase) -> Unit, onLine: suspend
                 peripheral.connect()
                 onPhase(Phase.CONNECTED)
                 peripheral.listen(onLine)
-            } catch (e: RecorderProblem) {
+            } catch (e: SilentLogException) {
                 throw e
             } catch (e: Exception) {
                 currentCoroutineContext().ensureActive()
@@ -103,7 +108,7 @@ private suspend fun Peripheral.listen(onLine: suspend (String) -> Unit) = corout
         var heard = false
         val silence = launch {
             delay(MAX_SILENCE)
-            if (!heard) throw RecorderProblem(R.string.problem_log_silent)
+            if (!heard) throw SilentLogException()
         }
         observe(BleConstants.LOGRADIO).collect { bytes ->
             heard = true
@@ -119,10 +124,4 @@ private suspend fun Peripheral.listen(onLine: suspend (String) -> Unit) = corout
     }
     state.first { it is State.Disconnected }
     records.cancel()
-}
-
-/** Waits briefly, because Android takes a moment to let go of a connection that just ended. */
-suspend fun Context.requireRadioFree(address: String) {
-    withTimeoutOrNull(5.seconds) { while (isRadioInUse(address)) delay(500) }
-    if (isRadioInUse(address)) throw RecorderProblem(R.string.problem_radio_in_use)
 }

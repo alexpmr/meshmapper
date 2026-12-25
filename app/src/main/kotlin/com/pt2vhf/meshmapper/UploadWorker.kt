@@ -22,7 +22,7 @@ import java.util.concurrent.TimeUnit
 class UploadWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
     override fun doWork(): Result {
         val app = applicationContext as MapperApp
-        while (!isStopped && app.settings.share.value == true) {
+        while (!isStopped && app.settings.share.value) {
             val batch = app.store.queued(UPLOAD_BATCH)
             if (batch.isEmpty()) return Result.success()
             val body = uploadBody(app.settings.installId, BuildConfig.VERSION_NAME, batch.values.toList())

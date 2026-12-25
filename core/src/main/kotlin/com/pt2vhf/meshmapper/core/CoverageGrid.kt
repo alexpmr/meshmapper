@@ -11,35 +11,34 @@ private const val CELL_LAT = 0.0005 // about 55 m
 private const val FAIR_MARGIN_DB = 5f
 private const val STRONG_MARGIN_DB = 12f
 
-/** Groups readings into squares of about 55 m and keeps the clearest one in each. Not thread-safe. */
+/** Keeps the clearest reading in each square of about 55 m, at the place where it was heard. Not thread-safe. */
 class CoverageGrid {
     private data class Cell(val row: Long, val col: Long)
 
-    private val best = HashMap<Cell, Float>()
+    private class Spot(val lat: Double, val lon: Double, val marginDb: Float)
+
+    private val best = HashMap<Cell, Spot>()
 
     val size get() = best.size
 
     fun add(lat: Double, lon: Double, marginDb: Float) {
         val row = floor(lat / CELL_LAT).toLong()
-        best.merge(Cell(row, floor(lon / lonStep(row)).toLong()), marginDb, ::maxOf)
+        val cell = Cell(row, floor(lon / lonStep(row)).toLong())
+        val known = best[cell]
+        if (known == null || marginDb > known.marginDb) best[cell] = Spot(lat, lon, marginDb)
     }
 
-    /** The squares as GeoJSON polygons with a `quality` property. */
-    fun toGeoJson(): String = best.entries.joinToString(
+    /** GeoJSON points with a `quality`, and in `stretch` how much larger the map draws a metre there than at the equator. */
+    fun toGeoJson(): String = best.values.joinToString(
         separator = ",",
         prefix = """{"type":"FeatureCollection","features":[""",
         postfix = "]}",
-    ) { (cell, margin) ->
-        val step = lonStep(cell.row)
-        val s = cell.row * CELL_LAT
-        val n = s + CELL_LAT
-        val w = cell.col * step
-        val e = w + step
+    ) { spot ->
         String.format(
             Locale.ROOT,
-            """{"type":"Feature","properties":{"quality":"%s"},"geometry":{"type":"Polygon","coordinates":""" +
-                "[[[%.6f,%.6f],[%.6f,%.6f],[%.6f,%.6f],[%.6f,%.6f],[%.6f,%.6f]]]}}",
-            qualityOf(margin), w, s, e, s, e, n, w, n, w, s,
+            """{"type":"Feature","properties":{"quality":"%s","stretch":%.4f},""" +
+                """"geometry":{"type":"Point","coordinates":[%.6f,%.6f]}}""",
+            qualityOf(spot.marginDb), 1 / cos(spot.lat * PI / 180).coerceAtLeast(0.01), spot.lon, spot.lat,
         )
     }
 

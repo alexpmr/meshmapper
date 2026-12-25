@@ -1,3 +1,7 @@
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -15,8 +19,11 @@ android {
         applicationId = "com.pt2vhf.meshmapper"
         minSdk = 26
         targetSdk = 37
-        versionCode = 3
-        versionName = "0.3.0"
+        versionCode = 4
+        versionName = "0.4.0"
+        // The day this version was built, shown next to its number.
+        val builtOn = LocalDate.now(ZoneId.of("America/Sao_Paulo")).format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))
+        buildConfigField("String", "BUILT_ON", "\"$builtOn\"")
         buildConfigField("String", "UPLOAD_URL", "\"https://www.pt2vhf.com/meshmapper_upload.php\"")
     }
     signingConfigs {

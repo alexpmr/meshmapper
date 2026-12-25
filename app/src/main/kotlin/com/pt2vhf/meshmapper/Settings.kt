@@ -25,15 +25,15 @@ class Settings(context: Context) {
     /** The radios that have connected, the latest first. */
     val knownRadios: StateFlow<List<Radio>> = _knownRadios.asStateFlow()
 
-    private val _share = MutableStateFlow(if (prefs.contains("share")) prefs.getBoolean("share", false) else null)
+    private val _share = MutableStateFlow(prefs.getBoolean("share", true))
 
-    /** Whether readings go to the public map; null until the person has answered. */
-    val share: StateFlow<Boolean?> = _share.asStateFlow()
+    /** Whether readings go to the public map. Nothing is recorded before [accepted], so nothing is sent either. */
+    val share: StateFlow<Boolean> = _share.asStateFlow()
 
-    private val _besideOfficialApp = MutableStateFlow(if (prefs.contains("beside")) prefs.getBoolean("beside", false) else null)
+    private val _accepted = MutableStateFlow(prefs.getBoolean("accepted", false))
 
-    /** Whether to listen in a way that leaves the radio usable by the official app; null until the person has answered. */
-    val besideOfficialApp: StateFlow<Boolean?> = _besideOfficialApp.asStateFlow()
+    /** Whether the person has accepted what the app collects and what it changes on the radio. */
+    val accepted: StateFlow<Boolean> = _accepted.asStateFlow()
 
     /** Random, and tied to nothing but this installation. */
     val installId: String
@@ -47,9 +47,9 @@ class Settings(context: Context) {
         _radio.value = radio
     }
 
-    fun setBesideOfficialApp(on: Boolean) {
-        prefs.edit { putBoolean("beside", on) }
-        _besideOfficialApp.value = on
+    fun accept() {
+        prefs.edit { putBoolean("accepted", true) }
+        _accepted.value = true
     }
 
     /** Null when the radio at [address] has not been set up to send its log. */

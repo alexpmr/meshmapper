@@ -91,13 +91,14 @@ class CoreTest {
     }
 
     @Test
-    fun `nearby readings share a square that keeps the clearest`() {
+    fun `nearby readings share a spot where the clearest was heard`() {
         val grid = CoverageGrid()
         grid.add(-15.79390, -47.88280, 2f)
         grid.add(-15.79391, -47.88281, 20f)
         grid.add(-15.79392, -47.88282, 6f)
         assertEquals(1, grid.size)
         assertTrue(grid.toGeoJson().contains("\"STRONG\""))
+        assertTrue(grid.toGeoJson().contains("[-47.882810,-15.793910]"))
         grid.add(-15.80000, -47.88280, 2f)
         assertEquals(2, grid.size)
         assertTrue(grid.toGeoJson().contains("\"WEAK\""))

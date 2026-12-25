@@ -22,6 +22,7 @@
 
     <string name="status_idle">Parado</string>
     <string name="status_searching">Procurando os rádios que você já usou…</string>
+    <string name="status_in_use">Desconecte o rádio no app oficial do Meshtastic para preparar o uso junto. O mapeamento começa sozinho depois.</string>
     <string name="status_connecting">Conectando ao rádio…</string>
     <string name="status_reconnecting">Rádio fora de alcance. Tentando reconectar…</string>
     <string name="status_waiting_gps">Conectado. Aguardando GPS com boa precisão…</string>
@@ -36,25 +37,25 @@
     <string name="last_vague_position">Pacote ouvido, mas o GPS está com precisão pior que 50 m. Vá para um lugar aberto.</string>
     <string name="last_heard">Último: RSSI %1$d dBm, SNR %2$.1f dB</string>
 
+    <string name="go_on">Continuar</string>
+    <string name="accept">Aceitar</string>
+    <string name="not_now">Agora não</string>
+    <string name="close">Fechar</string>
+    <string name="radio_notice_title">O que o app muda no rádio</string>
+    <string name="radio_notice_text">Para funcionar junto com o app oficial do Meshtastic, este app liga no rádio a opção “Debug log API”. O rádio reinicia uma vez, e só nessa hora o app oficial precisa estar desconectado.\n\nCom a opção ligada, o rádio manda seu registro interno, que pode incluir textos de mensagens, aos apps pareados com ele. Este app usa só a força do sinal de cada pacote e não guarda nem envia o resto.\n\nPara desfazer, desligue a opção no app oficial, em Segurança.</string>
+    <string name="location_notice_title">Sua localização no mapa público</string>
+    <string name="location_notice_text">O PT2VHF Mesh Mapper coleta a localização precisa do celular e envia para pt2vhf.com, para montar o mapa público de cobertura da rede. Isso acontece enquanto o mapeamento está ligado, mesmo com o app fora da tela.\n\nVão junto a hora, a força do sinal e um código aleatório desta instalação. Mensagens e a identificação dos rádios não são enviadas.\n\nVocê pode desligar o envio em Configurações. Sem ele, tudo fica só neste celular.</string>
+    <string name="settings">Configurações</string>
+    <string name="privacy">Política de privacidade</string>
+    <string name="share_off">Desligado, os pontos ficam só neste celular, e o que ainda estava na fila não é enviado.</string>
     <string name="share">Enviar para o mapa público</string>
-    <string name="share_title">Enviar sua cobertura para o mapa?</string>
-    <string name="share_text">O app envia para pt2vhf.com o local e a hora em que ouviu a rede, a força do sinal e um código aleatório desta instalação. Não envia mensagens nem a identificação dos rádios.\n\nVocê pode desligar o envio quando quiser. Sem ele, tudo fica só neste celular.</string>
-    <string name="share_yes">Enviar</string>
-    <string name="share_no">Só neste celular</string>
 
-    <string name="beside">Usar junto com o app oficial</string>
-    <string name="beside_title">Usar junto com o app oficial?</string>
-    <string name="beside_text">Para os dois apps usarem o mesmo rádio, este liga no rádio a opção “API de log de depuração” (Debug log API), e o rádio reinicia uma vez. Deixe o app oficial desconectado só durante essa preparação.\n\nCom a opção ligada, o rádio manda seu registro interno, que pode incluir textos de mensagens, aos apps conectados por Bluetooth. Este app aproveita só a força do sinal de cada pacote. Para desfazer, desligue a opção no app oficial, em Segurança.\n\nSem isso, só um dos apps pode ficar conectado por vez.</string>
-    <string name="beside_yes">Ativar</string>
-    <string name="beside_no">Um app por vez</string>
-    <string name="problem_radio_in_use">Outro app está usando o rádio. Desconecte o rádio no app oficial do Meshtastic e tente de novo.</string>
-    <string name="problem_log_setup">O rádio não aceitou a preparação para uso junto com o app oficial. Tente de novo ou desligue essa opção.</string>
-    <string name="problem_log_silent">O rádio não está mandando o registro. Desconecte o app oficial e comece de novo para refazer a preparação.</string>
 
     <string name="legend_strong">Forte</string>
     <string name="legend_fair">Médio</string>
     <string name="legend_weak">Fraco</string>
 
     <string name="channel_name">Mapeamento em andamento</string>
+    <string name="version">Versão %1$s</string>
     <string name="trademark">Meshtastic® é marca registrada da Meshtastic LLC. Este app não é afiliado nem endossado pelo projeto Meshtastic.</string>
 </resources>

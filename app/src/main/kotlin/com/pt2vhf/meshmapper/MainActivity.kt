@@ -18,6 +18,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -55,9 +56,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -73,6 +76,8 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 import org.meshtastic.sdk.transport.ble.BleScanner
+
+private const val PRIVACY_URL = "https://www.pt2vhf.com/privacidade-meshmapper"
 
 private val colors = darkColorScheme(
     primary = Color(0xFF4ADE80),
@@ -102,7 +107,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val app = application as MapperApp
-        if (savedInstanceState == null && app.settings.share.value == true) UploadWorker.schedule(app, restart = true)
+        if (savedInstanceState == null && app.settings.share.value) UploadWorker.schedule(app, restart = true)
         setContent {
             MaterialTheme(colorScheme = colors) {
                 Surface(Modifier.fillMaxSize()) { MainScreen(app, ::setShare, ::quit) }
@@ -124,6 +129,9 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+/** What the person accepts before the first use, in this order. Google Play wants the location one on its own. */
+private enum class Notice { RADIO, LOCATION }
+
 /** What to open once the permissions are granted. */
 private enum class Next { RADIOS, RECORD }
 
@@ -133,13 +141,13 @@ private fun MainScreen(app: MapperApp, setShare: (Boolean) -> Unit, quit: () -> 
     val recorder by RecorderService.state.collectAsStateWithLifecycle()
     val radio by app.settings.radio.collectAsStateWithLifecycle()
     val share by app.settings.share.collectAsStateWithLifecycle()
-    val beside by app.settings.besideOfficialApp.collectAsStateWithLifecycle()
+    val accepted by app.settings.accepted.collectAsStateWithLifecycle()
     val coverage by remember { coverage(app.store) }.collectAsStateWithLifecycle(Coverage())
 
     var next by rememberSaveable { mutableStateOf(Next.RADIOS) }
     var choosing by rememberSaveable { mutableStateOf(false) }
-    var asking by rememberSaveable { mutableStateOf(false) }
-    var askingBeside by rememberSaveable { mutableStateOf(false) }
+    var notice by rememberSaveable { mutableStateOf(if (app.settings.accepted.value) null else Notice.RADIO) }
+    var configuring by rememberSaveable { mutableStateOf(false) }
     var denied by rememberSaveable { mutableStateOf(false) }
     var quitting by rememberSaveable { mutableStateOf(false) }
     var autoStarted by rememberSaveable { mutableStateOf(false) }
@@ -147,8 +155,6 @@ private fun MainScreen(app: MapperApp, setShare: (Boolean) -> Unit, quit: () -> 
 
     fun proceed(to: Next) = when {
         to == Next.RADIOS -> choosing = true
-        share == null -> asking = true
-        beside == null -> askingBeside = true
         else -> RecorderService.start(context)
     }
 
@@ -159,14 +165,17 @@ private fun MainScreen(app: MapperApp, setShare: (Boolean) -> Unit, quit: () -> 
 
     fun request(to: Next) {
         next = to
+        if (!app.settings.accepted.value) {
+            notice = Notice.RADIO
+            return
+        }
         if (required.all(context::has)) proceed(to) else permissions.launch(requested.toTypedArray())
     }
 
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(Unit) {
-        // Only when nothing is left to ask, so that opening the app never puts up a dialog.
         if (autoStarted) return@LaunchedEffect
-        val ready = app.settings.knownRadios.value.isNotEmpty() && share != null && beside != null && required.all(context::has)
+        val ready = app.settings.knownRadios.value.isNotEmpty() && accepted && required.all(context::has)
         // Android lets a recording that uses the location start only while the app is on screen.
         lifecycle.withResumed { if (ready && !recorder.running) RecorderService.start(context) }
         autoStarted = true
@@ -183,25 +192,6 @@ private fun MainScreen(app: MapperApp, setShare: (Boolean) -> Unit, quit: () -> 
             Text(statusText(recorder), style = MaterialTheme.typography.titleMedium)
             Text(stringResource(R.string.counts, coverage.counts.total, coverage.counts.queued))
             if (recorder.phase == Phase.CONNECTED || recorder.last != null) Text(lastText(recorder.last))
-            Row(
-                Modifier.fillMaxWidth().toggleable(share == true, role = Role.Switch) { on ->
-                    // Turning it on goes through the explanation of what is sent.
-                    if (on) asking = true else setShare(false)
-                }.padding(vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(stringResource(R.string.share), Modifier.weight(1f))
-                Switch(checked = share == true, onCheckedChange = null)
-            }
-            Row(
-                Modifier.fillMaxWidth().toggleable(beside == true, enabled = !recorder.running, role = Role.Switch) { on ->
-                    if (on) askingBeside = true else app.settings.setBesideOfficialApp(false)
-                }.padding(vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(stringResource(R.string.beside), Modifier.weight(1f))
-                Switch(checked = beside == true, onCheckedChange = null, enabled = !recorder.running)
-            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 when {
                     recorder.running -> Button(onClick = { RecorderService.stop(context) }) {
@@ -217,8 +207,10 @@ private fun MainScreen(app: MapperApp, setShare: (Boolean) -> Unit, quit: () -> 
                         TextButton(onClick = { request(Next.RADIOS) }) { Text(stringResource(R.string.change_radio)) }
                     }
                 }
+                TextButton(onClick = { configuring = true }) { Text(stringResource(R.string.settings)) }
             }
             Text(radio?.let { it.name ?: it.address }.orEmpty(), style = MaterialTheme.typography.bodySmall)
+            Version()
             Text(stringResource(R.string.trademark), style = MaterialTheme.typography.labelSmall)
         }
     }
@@ -233,40 +225,31 @@ private fun MainScreen(app: MapperApp, setShare: (Boolean) -> Unit, quit: () -> 
             onDismiss = { choosing = false },
         )
     }
-    if (asking) {
-        // Asked by the start button the first time, and by the switch after that.
-        val starting = share == null && next == Next.RECORD && radio != null && !recorder.running
-        fun answer(on: Boolean) {
-            asking = false
-            setShare(on)
-            if (starting) {
-                if (beside == null) askingBeside = true else RecorderService.start(context)
-            }
-        }
-        AlertDialog(
-            onDismissRequest = { asking = false },
-            title = { Text(stringResource(R.string.share_title)) },
-            text = { Text(stringResource(R.string.share_text)) },
-            confirmButton = { TextButton(onClick = { answer(true) }) { Text(stringResource(R.string.share_yes)) } },
-            dismissButton = { TextButton(onClick = { answer(false) }) { Text(stringResource(R.string.share_no)) } },
+    when (notice) {
+        Notice.RADIO -> NoticeDialog(
+            R.string.radio_notice_title,
+            R.string.radio_notice_text,
+            R.string.go_on,
+            onAccept = { notice = Notice.LOCATION },
+            onDismiss = { notice = null },
         )
-    }
-    if (askingBeside) {
-        // Asked by the start button the first time, and by the switch after that.
-        val starting = beside == null && next == Next.RECORD && radio != null && !recorder.running
-        fun answer(on: Boolean) {
-            askingBeside = false
-            app.settings.setBesideOfficialApp(on)
-            if (starting) RecorderService.start(context)
-        }
-        AlertDialog(
-            onDismissRequest = { askingBeside = false },
-            title = { Text(stringResource(R.string.beside_title)) },
-            text = { Text(stringResource(R.string.beside_text), Modifier.verticalScroll(rememberScrollState())) },
-            confirmButton = { TextButton(onClick = { answer(true) }) { Text(stringResource(R.string.beside_yes)) } },
-            dismissButton = { TextButton(onClick = { answer(false) }) { Text(stringResource(R.string.beside_no)) } },
+
+        // Android's own location question comes right after this one.
+        Notice.LOCATION -> NoticeDialog(
+            R.string.location_notice_title,
+            R.string.location_notice_text,
+            R.string.accept,
+            onAccept = {
+                notice = null
+                app.settings.accept()
+                request(if (radio == null) Next.RADIOS else Next.RECORD)
+            },
+            onDismiss = { notice = null },
         )
+
+        null -> Unit
     }
+    if (configuring) SettingsDialog(share, setShare, onDismiss = { configuring = false })
     if (quitting) {
         AlertDialog(
             onDismissRequest = { quitting = false },
@@ -297,9 +280,10 @@ private fun statusText(state: RecorderState) = stringResource(
     when (state.phase) {
         Phase.IDLE -> R.string.status_idle
         Phase.SEARCHING -> R.string.status_searching
+        Phase.IN_USE -> R.string.status_in_use
         Phase.CONNECTING -> R.string.status_connecting
         Phase.RECONNECTING -> R.string.status_reconnecting
-        Phase.FAILED -> state.problem ?: R.string.status_failed
+        Phase.FAILED -> R.string.status_failed
         Phase.CONNECTED -> if (state.hasFix) R.string.status_listening else R.string.status_waiting_gps
     },
 )
@@ -312,6 +296,18 @@ private fun lastText(last: Reading?) = when (last) {
     Reading.NoPosition -> stringResource(R.string.last_no_position)
     Reading.VaguePosition -> stringResource(R.string.last_vague_position)
     Reading.NotHeard, null -> stringResource(R.string.none_heard)
+}
+
+@Composable
+private fun Version() {
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            stringResource(R.string.version, BuildConfig.VERSION_NAME),
+            Modifier.alignByBaseline(),
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Text("(${BuildConfig.BUILT_ON})", Modifier.alignByBaseline(), fontSize = 9.sp)
+    }
 }
 
 @Composable
@@ -328,6 +324,46 @@ private fun Legend() {
             }
         }
     }
+}
+
+@Composable
+private fun NoticeDialog(
+    @StringRes title: Int,
+    @StringRes text: Int,
+    @StringRes accept: Int,
+    onAccept: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(title)) },
+        text = { Text(stringResource(text), Modifier.verticalScroll(rememberScrollState())) },
+        confirmButton = { TextButton(onClick = onAccept) { Text(stringResource(accept)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.not_now)) } },
+    )
+}
+
+@Composable
+private fun SettingsDialog(share: Boolean, setShare: (Boolean) -> Unit, onDismiss: () -> Unit) {
+    val links = LocalUriHandler.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.settings)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    Modifier.fillMaxWidth().toggleable(share, role = Role.Switch, onValueChange = setShare).padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(stringResource(R.string.share), Modifier.weight(1f))
+                    Switch(checked = share, onCheckedChange = null)
+                }
+                Text(stringResource(R.string.share_off), style = MaterialTheme.typography.bodySmall)
+                TextButton(onClick = { links.openUri(PRIVACY_URL) }) { Text(stringResource(R.string.privacy)) }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) } },
+    )
 }
 
 @Composable

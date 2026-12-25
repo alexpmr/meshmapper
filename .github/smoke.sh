@@ -48,16 +48,20 @@ check_recording() {
     if adb logcat -d | grep -A20 'FATAL EXCEPTION'; then exit 1; fi
 }
 
+# First use: the two notices, then the recording starts.
 open_with ''
-adb exec-out screencap -p > smoke/open.png
-tap 'Começar a mapear'
-adb exec-out screencap -p > smoke/question.png
-tap 'Um app por vez'
-check_recording alone
+adb exec-out screencap -p > smoke/notice-radio.png
+tap 'Continuar'
+adb exec-out screencap -p > smoke/notice-location.png
+tap 'Aceitar'
+check_recording first
 
 # With radios that have worked before, recording starts by itself.
-open_with '<boolean name="beside" value="true" /><string name="known_radios">AA:BB:CC:DD:EE:FF Teste&#10;AA:BB:CC:DD:EE:00 Outro</string><int name="log_node_AA:BB:CC:DD:EE:FF" value="1" /><int name="log_sf_AA:BB:CC:DD:EE:FF" value="11" />'
-check_recording beside
+open_with '<boolean name="accepted" value="true" /><string name="known_radios">AA:BB:CC:DD:EE:FF Teste&#10;AA:BB:CC:DD:EE:00 Outro</string><int name="log_node_AA:BB:CC:DD:EE:FF" value="1" /><int name="log_sf_AA:BB:CC:DD:EE:FF" value="11" />'
+check_recording again
+tap 'Configurações'
+adb exec-out screencap -p > smoke/settings.png
+tap 'Fechar'
 
 adb shell input keyevent BACK
 sleep 3
