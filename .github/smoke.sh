@@ -13,6 +13,8 @@ done
 adb emu geo fix -47.8828 -15.7939
 # Opens the app with the test radio and the given extra settings.
 open_with() {
+    # The emulator's connection may drop for a moment on a busy machine.
+    adb wait-for-device
     adb shell am force-stop $app
     cat > prefs.xml <<X
 <?xml version='1.0' encoding='utf-8' standalone='yes' ?>
@@ -42,6 +44,7 @@ tap() {
 }
 
 dump() {
+    adb wait-for-device
     adb shell uiautomator dump /sdcard/ui.xml && adb pull /sdcard/ui.xml smoke/ui.xml
 }
 
@@ -61,6 +64,7 @@ P
 }
 
 check_recording() {
+    adb wait-for-device
     adb exec-out screencap -p > "smoke/$1.png"
     adb shell dumpsys activity services $app | tee smoke/services.txt | grep -q 'isForeground=true'
     adb shell pidof $app
