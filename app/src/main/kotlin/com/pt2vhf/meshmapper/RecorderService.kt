@@ -283,7 +283,7 @@ class RecorderService : Service() {
     }
 
     private fun notification() = NotificationCompat.Builder(this, CHANNEL)
-        .setSmallIcon(R.drawable.ic_mapper)
+        .setSmallIcon(R.drawable.ic_launcher_monochrome)
         .setContentTitle(getString(R.string.channel_name))
         .setOngoing(true)
         .setContentIntent(

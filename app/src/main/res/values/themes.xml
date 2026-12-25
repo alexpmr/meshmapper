@@ -4,6 +4,5 @@
         <item name="android:windowBackground">@color/launch_background</item>
     </style>
     <style name="Theme.Mapper" parent="Base.Theme.Mapper" />
-    <color name="background">#0B1220</color>
     <color name="launch_background">#000F35</color>
 </resources>
