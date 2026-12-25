@@ -37,6 +37,7 @@ class CoreTest {
         assertEquals(Reading.NotHeard, reading(packet { from = OWN }))
         assertEquals(Reading.FromInternet, reading(packet { via_mqtt = true }))
         assertEquals(Reading.FromInternet, reading(packet { transport_mechanism = TransportMechanism.TRANSPORT_MQTT }))
+        assertEquals(Reading.NotHeard, reading(packet { transport_mechanism = TransportMechanism.TRANSPORT_MULTICAST_UDP }))
         assertEquals(Reading.NotHeard, reading(packet { rx_rssi = null }))
         assertEquals(Reading.NotHeard, reading(packet { rx_rssi = 0 }))
         assertEquals(Reading.Old, reading(packet { rx_time = (NOW_S - 31).toInt() }))
