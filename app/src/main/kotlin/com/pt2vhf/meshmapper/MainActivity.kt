@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -59,7 +60,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.withResumed
 import com.pt2vhf.meshmapper.core.CoverageGrid
 import com.pt2vhf.meshmapper.core.Quality
 import kotlinx.coroutines.Dispatchers
@@ -101,7 +104,7 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null && app.settings.share.value == true) UploadWorker.schedule(app, restart = true)
         setContent {
             MaterialTheme(colorScheme = colors) {
-                Surface(Modifier.fillMaxSize()) { MainScreen(app, ::setShare) }
+                Surface(Modifier.fillMaxSize()) { MainScreen(app, ::setShare, ::quit) }
             }
         }
     }
@@ -112,13 +115,19 @@ class MainActivity : ComponentActivity() {
         // Turning sharing off also withdraws what has not been sent yet.
         if (!on) lifecycleScope.launch(Dispatchers.IO) { app.store.unqueue() }
     }
+
+    /** Without this, the recording would go on in the background and the app would stay in the recent ones. */
+    private fun quit() {
+        RecorderService.stop(this)
+        finishAndRemoveTask()
+    }
 }
 
 /** What to open once the permissions are granted. */
 private enum class Next { RADIOS, RECORD }
 
 @Composable
-private fun MainScreen(app: MapperApp, setShare: (Boolean) -> Unit) {
+private fun MainScreen(app: MapperApp, setShare: (Boolean) -> Unit, quit: () -> Unit) {
     val context = LocalContext.current
     val recorder by RecorderService.state.collectAsStateWithLifecycle()
     val radio by app.settings.radio.collectAsStateWithLifecycle()
@@ -131,6 +140,8 @@ private fun MainScreen(app: MapperApp, setShare: (Boolean) -> Unit) {
     var asking by rememberSaveable { mutableStateOf(false) }
     var askingBeside by rememberSaveable { mutableStateOf(false) }
     var denied by rememberSaveable { mutableStateOf(false) }
+    var quitting by rememberSaveable { mutableStateOf(false) }
+    var autoStarted by rememberSaveable { mutableStateOf(false) }
     var located by remember { mutableStateOf(context.has(ACCESS_FINE_LOCATION)) }
 
     fun proceed(to: Next) = when {
@@ -149,6 +160,17 @@ private fun MainScreen(app: MapperApp, setShare: (Boolean) -> Unit) {
         next = to
         if (required.all(context::has)) proceed(to) else permissions.launch(requested.toTypedArray())
     }
+
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(Unit) {
+        // Only when nothing is left to ask, so that opening the app never puts up a dialog.
+        if (autoStarted) return@LaunchedEffect
+        val ready = app.settings.knownRadios.value.isNotEmpty() && share != null && beside != null && required.all(context::has)
+        // Android lets a recording that uses the location start only while the app is on screen.
+        lifecycle.withResumed { if (ready && !recorder.running) RecorderService.start(context) }
+        autoStarted = true
+    }
+    BackHandler { quitting = true }
 
     Column(Modifier.fillMaxSize()) {
         CoverageMap(coverage.geoJson, located, recorder.hasFix, Modifier.weight(1f).fillMaxWidth())
@@ -205,6 +227,7 @@ private fun MainScreen(app: MapperApp, setShare: (Boolean) -> Unit) {
             onPick = {
                 app.settings.setRadio(it)
                 choosing = false
+                request(Next.RECORD)
             },
             onDismiss = { choosing = false },
         )
@@ -243,6 +266,15 @@ private fun MainScreen(app: MapperApp, setShare: (Boolean) -> Unit) {
             dismissButton = { TextButton(onClick = { answer(false) }) { Text(stringResource(R.string.beside_no)) } },
         )
     }
+    if (quitting) {
+        AlertDialog(
+            onDismissRequest = { quitting = false },
+            title = { Text(stringResource(R.string.quit_title)) },
+            text = { Text(stringResource(if (recorder.running) R.string.quit_recording else R.string.quit_text)) },
+            confirmButton = { TextButton(onClick = quit) { Text(stringResource(R.string.quit)) } },
+            dismissButton = { TextButton(onClick = { quitting = false }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
     if (denied) {
         AlertDialog(
             onDismissRequest = { denied = false },
@@ -263,6 +295,7 @@ private fun MainScreen(app: MapperApp, setShare: (Boolean) -> Unit) {
 private fun statusText(state: RecorderState) = stringResource(
     when (state.phase) {
         Phase.IDLE -> R.string.status_idle
+        Phase.SEARCHING -> R.string.status_searching
         Phase.CONNECTING -> R.string.status_connecting
         Phase.RECONNECTING -> R.string.status_reconnecting
         Phase.FAILED -> state.problem ?: R.string.status_failed

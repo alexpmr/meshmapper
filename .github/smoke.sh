@@ -55,6 +55,13 @@ adb exec-out screencap -p > smoke/question.png
 tap 'Um app por vez'
 check_recording alone
 
-open_with '<boolean name="beside" value="true" /><string name="log_radio">AA:BB:CC:DD:EE:FF</string><int name="log_own_node" value="1" /><int name="log_spread_factor" value="11" />'
-tap 'Começar a mapear'
+# With radios that have worked before, recording starts by itself.
+open_with '<boolean name="beside" value="true" /><string name="known_radios">AA:BB:CC:DD:EE:FF Teste&#10;AA:BB:CC:DD:EE:00 Outro</string><int name="log_node_AA:BB:CC:DD:EE:FF" value="1" /><int name="log_sf_AA:BB:CC:DD:EE:FF" value="11" />'
 check_recording beside
+
+adb shell input keyevent BACK
+sleep 3
+adb exec-out screencap -p > smoke/quit.png
+tap 'Sair'
+if adb shell dumpsys activity services $app | grep -q 'isForeground=true'; then echo 'Still recording after quitting'; exit 1; fi
+if adb shell dumpsys activity recents | grep -q "Recent #.*$app"; then echo 'Still open after quitting'; exit 1; fi

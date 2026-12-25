@@ -4,6 +4,10 @@ App Android que mapeia a cobertura de redes Meshtastic® de forma passiva. O cel
 
 Se você autorizar, as medições vão para o mapa público em [pt2vhf.com/meshmapper](https://www.pt2vhf.com/meshmapper): local, hora, RSSI, SNR e um código aleatório da instalação. Mensagens e identificação dos rádios não são enviadas.
 
+## Rádios conhecidos
+
+O app guarda os rádios que já conectaram. Ao abrir, começa a mapear com o último usado; se ele não aparecer em 10 segundos, usa o próximo que estiver por perto. Um rádio escolhido pela primeira vez é tentado sozinho. O botão Voltar pergunta antes de sair, e sair encerra o mapeamento.
+
 ## Uso junto com o app oficial
 
 O app oficial não repassa os pacotes a outros apps, e um pacote lido por um app não chega ao outro. Por isso, com a opção "Usar junto com o app oficial", o app escuta só o registro de depuração do rádio, que vai para todos os apps conectados e traz RSSI e SNR de cada pacote ouvido.

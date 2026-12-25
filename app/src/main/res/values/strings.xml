@@ -12,10 +12,16 @@
     <string name="scan_failed">Não foi possível procurar rádios. Verifique se o Bluetooth está ligado.</string>
     <string name="unnamed_radio">Rádio sem nome</string>
 
+    <string name="quit">Sair</string>
+    <string name="quit_title">Sair do app?</string>
+    <string name="quit_recording">O mapeamento para e o rádio é desconectado. Para continuar mapeando com o app fora da tela, cancele e use o botão de início do celular.</string>
+    <string name="quit_text">O app será fechado.</string>
+
     <string name="permissions_needed">O app precisa de Bluetooth para falar com o rádio e da localização precisa para marcar onde houve cobertura.</string>
     <string name="open_settings">Abrir configurações</string>
 
     <string name="status_idle">Parado</string>
+    <string name="status_searching">Procurando os rádios que você já usou…</string>
     <string name="status_connecting">Conectando ao rádio…</string>
     <string name="status_reconnecting">Rádio fora de alcance. Tentando reconectar…</string>
     <string name="status_waiting_gps">Conectado. Aguardando sinal de GPS…</string>
