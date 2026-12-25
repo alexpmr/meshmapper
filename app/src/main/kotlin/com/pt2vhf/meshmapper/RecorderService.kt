@@ -1,0 +1,205 @@
+package com.pt2vhf.meshmapper
+
+import android.annotation.SuppressLint
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.location.LocationManager
+import android.os.SystemClock
+import android.util.Log
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import androidx.core.location.LocationListenerCompat
+import androidx.core.location.LocationManagerCompat
+import androidx.core.location.LocationRequestCompat
+import com.pt2vhf.meshmapper.core.CONNECT_SETTLE_MS
+import com.pt2vhf.meshmapper.core.Fix
+import com.pt2vhf.meshmapper.core.Sample
+import com.pt2vhf.meshmapper.core.sampleOf
+import com.pt2vhf.meshmapper.core.spreadFactor
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.meshtastic.proto.FromRadio
+import org.meshtastic.sdk.ConnectionState
+import org.meshtastic.sdk.InMemoryStorageProvider
+import org.meshtastic.sdk.RadioClient
+import org.meshtastic.sdk.transport.ble.BleResilience
+import org.meshtastic.sdk.transport.ble.BleTransport
+
+enum class Phase { IDLE, CONNECTING, CONNECTED, RECONNECTING, FAILED }
+
+data class RecorderState(val phase: Phase = Phase.IDLE, val hasFix: Boolean = false, val last: Sample? = null) {
+    val running get() = phase != Phase.IDLE && phase != Phase.FAILED
+}
+
+/** Keeps the radio connected and stores a reading for each packet it hears. It never sends anything to the mesh. */
+class RecorderService : Service() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var job: Job? = null
+
+    override fun onBind(intent: Intent?) = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val radio = (application as MapperApp).settings.radio.value
+        if (intent?.action == ACTION_STOP || radio == null) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        ServiceCompat.startForeground(
+            this,
+            1,
+            notification(),
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION,
+        )
+        if (job == null) {
+            _state.value = RecorderState(Phase.CONNECTING)
+            job = scope.launch {
+                try {
+                    record(radio.address)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w("Recorder", "Recording ended", e)
+                    _state.value = RecorderState(Phase.FAILED)
+                    stopSelf()
+                }
+            }
+        }
+        return START_NOT_STICKY
+    }
+
+    override fun onDestroy() {
+        scope.cancel()
+        _state.update { if (it.phase == Phase.FAILED) it else RecorderState() }
+        super.onDestroy()
+    }
+
+    private suspend fun record(address: String): Unit = coroutineScope {
+        val fix = MutableStateFlow<Fix?>(null)
+        launch {
+            fixes().collect { new ->
+                fix.value = new
+                _state.update { it.copy(hasFix = true) }
+            }
+        }
+        val client = RadioClient.Builder()
+            .transport(BleTransport(address, BleResilience(bondFirst = true, autoConnectFallback = true)))
+            .storage(InMemoryStorageProvider())
+            .autoSyncTimeOnConnect(true)
+            .build()
+        val connectedAt = MutableStateFlow<Long?>(null)
+        launch {
+            client.connection.collect { connection ->
+                // Reported here too when it comes after a good connection; ending the recording lets it be started again.
+                if (connection is ConnectionState.Failed) throw connection.cause
+                connectedAt.value = if (connection is ConnectionState.Connected) SystemClock.elapsedRealtime() else null
+                phaseOf(connection)?.let { phase -> _state.update { it.copy(phase = phase) } }
+            }
+        }
+        // The raw stream also carries packets on channels the radio cannot decrypt, and those are coverage too.
+        launch { client.fromRadio.collect { keep(it, client, connectedAt.value, fix.value) } }
+        try {
+            client.connect()
+            awaitCancellation()
+        } finally {
+            withContext(NonCancellable) { client.disconnect() }
+        }
+    }
+
+    private suspend fun keep(message: FromRadio, client: RadioClient, connectedAt: Long?, fix: Fix?) {
+        val packet = message.packet ?: return
+        val config = client.configBundle.value ?: return
+        if (connectedAt == null || SystemClock.elapsedRealtime() - connectedAt < CONNECT_SETTLE_MS) return
+        val spreadFactor = config.configs.firstNotNullOfOrNull { it.lora }.spreadFactor()
+        val sample = sampleOf(packet, config.myInfo.my_node_num, spreadFactor, fix, System.currentTimeMillis()) ?: return
+        val app = application as MapperApp
+        val share = app.settings.share.value == true
+        withContext(Dispatchers.IO) { app.store.add(sample, queue = share) }
+        if (share) UploadWorker.schedule(app)
+        _state.update { it.copy(last = sample) }
+    }
+
+    @SuppressLint("MissingPermission") // The activity starts the service only once location is granted.
+    private fun fixes(): Flow<Fix> = callbackFlow {
+        val manager = getSystemService(LocationManager::class.java)
+        val listener = LocationListenerCompat { location ->
+            // The phone's clock can be set at any time, so the age comes from the monotonic one.
+            val age = SystemClock.elapsedRealtime() - location.elapsedRealtimeNanos / 1_000_000
+            if (location.hasAccuracy()) {
+                trySend(Fix(location.latitude, location.longitude, location.accuracy, System.currentTimeMillis() - age))
+            }
+        }
+        val request = LocationRequestCompat.Builder(2_000).setQuality(LocationRequestCompat.QUALITY_HIGH_ACCURACY).build()
+        LocationManagerCompat.requestLocationUpdates(
+            manager,
+            LocationManager.GPS_PROVIDER,
+            request,
+            ContextCompat.getMainExecutor(this@RecorderService),
+            listener,
+        )
+        awaitClose { LocationManagerCompat.removeUpdates(manager, listener) }
+    }
+
+    private fun notification() = NotificationCompat.Builder(this, CHANNEL)
+        .setSmallIcon(R.drawable.ic_mapper)
+        .setContentTitle(getString(R.string.channel_name))
+        .setOngoing(true)
+        .setContentIntent(
+            PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE),
+        )
+        .addAction(
+            0,
+            getString(R.string.stop),
+            PendingIntent.getService(this, 0, intent(this).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE),
+        )
+        .build()
+        .also {
+            getSystemService(NotificationManager::class.java).createNotificationChannel(
+                NotificationChannel(CHANNEL, getString(R.string.channel_name), NotificationManager.IMPORTANCE_LOW),
+            )
+        }
+
+    companion object {
+        private const val CHANNEL = "recording"
+        private const val ACTION_STOP = "stop"
+
+        private val _state = MutableStateFlow(RecorderState())
+        val state: StateFlow<RecorderState> = _state.asStateFlow()
+
+        private fun intent(context: Context) = Intent(context, RecorderService::class.java)
+
+        fun start(context: Context) = ContextCompat.startForegroundService(context, intent(context))
+
+        fun stop(context: Context) {
+            context.stopService(intent(context))
+        }
+    }
+}
+
+/** Null where the state says nothing new to the person. */
+private fun phaseOf(connection: ConnectionState): Phase? = when (connection) {
+    is ConnectionState.Connected -> Phase.CONNECTED
+    is ConnectionState.Reconnecting, is ConnectionState.DeviceSleeping -> Phase.RECONNECTING
+    else -> null
+}

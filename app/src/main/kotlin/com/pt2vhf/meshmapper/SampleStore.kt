@@ -1,0 +1,97 @@
+package com.pt2vhf.meshmapper
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+import com.pt2vhf.meshmapper.core.CoverageGrid
+import com.pt2vhf.meshmapper.core.Sample
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/** Every reading, and which ones still have to reach the site. Calls block; keep them off the main thread. */
+class SampleStore(context: Context) : SQLiteOpenHelper(context, "samples.db", null, 1) {
+    private val _version = MutableStateFlow(0)
+
+    /** Changes whenever the stored readings or the queue do. */
+    val version: StateFlow<Int> = _version.asStateFlow()
+
+    override fun onCreate(db: SQLiteDatabase) {
+        db.execSQL(
+            """CREATE TABLE sample (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                time INTEGER NOT NULL, lat REAL NOT NULL, lon REAL NOT NULL, acc REAL NOT NULL,
+                rssi INTEGER NOT NULL, snr REAL NOT NULL, margin REAL NOT NULL,
+                queued INTEGER NOT NULL)""",
+        )
+        db.execSQL("CREATE INDEX sample_queued ON sample(id) WHERE queued = 1")
+    }
+
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+
+    /** [queue] marks the reading for upload; one recorded while sharing is off is never sent later. */
+    fun add(sample: Sample, queue: Boolean) {
+        val row = ContentValues().apply {
+            put("time", sample.timeMillis)
+            put("lat", sample.lat)
+            put("lon", sample.lon)
+            put("acc", sample.accuracyM)
+            put("rssi", sample.rssi)
+            put("snr", sample.snr)
+            put("margin", sample.marginDb)
+            put("queued", if (queue) 1 else 0)
+        }
+        writableDatabase.insertOrThrow("sample", null, row)
+        changed()
+    }
+
+    /** The oldest [limit] readings still to send, by id. */
+    fun queued(limit: Int): Map<Long, Sample> = readableDatabase.rawQuery(
+        "SELECT id, time, lat, lon, acc, rssi, snr, margin FROM sample WHERE queued = 1 ORDER BY id LIMIT $limit",
+        null,
+    ).use { c ->
+        buildMap {
+            while (c.moveToNext()) {
+                put(
+                    c.getLong(0),
+                    Sample(
+                        c.getLong(1), c.getDouble(2), c.getDouble(3), c.getFloat(4),
+                        c.getInt(5), c.getFloat(6), c.getFloat(7),
+                    ),
+                )
+            }
+        }
+    }
+
+    /** Takes queued readings up to [lastId] out of the queue; with the default, all of them. */
+    fun unqueue(lastId: Long = Long.MAX_VALUE) {
+        writableDatabase.execSQL("UPDATE sample SET queued = 0 WHERE queued = 1 AND id <= ?", arrayOf(lastId))
+        changed()
+    }
+
+    fun counts(): Counts = readableDatabase.rawQuery(
+        "SELECT (SELECT COUNT(*) FROM sample), (SELECT COUNT(*) FROM sample WHERE queued = 1)",
+        null,
+    ).use { c ->
+        c.moveToFirst()
+        Counts(c.getInt(0), c.getInt(1))
+    }
+
+    /** Adds the readings after [afterId] to [grid] and returns the last id seen. */
+    fun addTo(grid: CoverageGrid, afterId: Long): Long = readableDatabase.rawQuery(
+        "SELECT id, lat, lon, margin FROM sample WHERE id > ? ORDER BY id",
+        arrayOf(afterId.toString()),
+    ).use { c ->
+        var last = afterId
+        while (c.moveToNext()) {
+            last = c.getLong(0)
+            grid.add(c.getDouble(1), c.getDouble(2), c.getFloat(3))
+        }
+        last
+    }
+
+    private fun changed() = synchronized(_version) { _version.value++ }
+}
+
+data class Counts(val total: Int = 0, val queued: Int = 0)

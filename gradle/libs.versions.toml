@@ -1,0 +1,41 @@
+[versions]
+agp = "9.5.2"
+kotlin = "2.5.0"
+meshtasticSdk = "0.9.3"
+meshtasticProtobufs = "2.8.4"
+coroutines = "1.11.0"
+serialization = "1.13.0"
+compose = "1.13.1"
+material3 = "1.5.0"
+activityCompose = "1.13.0"
+lifecycle = "2.11.1"
+work = "2.12.0"
+core = "1.20.0"
+maplibre = "13.8.1"
+junit = "4.13.2"
+robolectric = "4.18.1"
+
+[libraries]
+meshtastic-core = { module = "org.meshtastic:sdk-core", version.ref = "meshtasticSdk" }
+meshtastic-ble = { module = "org.meshtastic:sdk-transport-ble", version.ref = "meshtasticSdk" }
+meshtastic-protobufs = { module = "org.meshtastic:protobufs", version.ref = "meshtasticProtobufs" }
+coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
+serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serialization" }
+compose-ui = { module = "androidx.compose.ui:ui", version.ref = "compose" }
+compose-foundation = { module = "androidx.compose.foundation:foundation", version.ref = "compose" }
+compose-material3 = { module = "androidx.compose.material3:material3", version.ref = "material3" }
+activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }
+lifecycle-compose = { module = "androidx.lifecycle:lifecycle-runtime-compose", version.ref = "lifecycle" }
+work = { module = "androidx.work:work-runtime", version.ref = "work" }
+androidx-core = { module = "androidx.core:core-ktx", version.ref = "core" }
+test-core = { module = "androidx.test:core", version = "1.7.0" }
+maplibre = { module = "org.maplibre.gl:android-sdk", version.ref = "maplibre" }
+work-testing = { module = "androidx.work:work-testing", version.ref = "work" }
+robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
+junit = { module = "junit:junit", version.ref = "junit" }
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }
+kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
+kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }

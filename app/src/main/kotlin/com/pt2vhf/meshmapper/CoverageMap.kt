@@ -1,0 +1,114 @@
+package com.pt2vhf.meshmapper
+
+import android.annotation.SuppressLint
+import android.content.Context
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.pt2vhf.meshmapper.core.Quality
+import org.maplibre.android.camera.CameraPosition
+import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.location.LocationComponentActivationOptions
+import org.maplibre.android.location.modes.CameraMode
+import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.MapView
+import org.maplibre.android.maps.Style
+import org.maplibre.android.style.expressions.Expression
+import org.maplibre.android.style.layers.FillLayer
+import org.maplibre.android.style.layers.LineLayer
+import org.maplibre.android.style.layers.PropertyFactory
+import org.maplibre.android.style.sources.GeoJsonSource
+
+private const val STYLE = "https://tiles.openfreemap.org/styles/liberty"
+private const val COVERAGE = "coverage"
+
+val Quality.color
+    get() = when (this) {
+        Quality.STRONG -> Color(0xFF15803D)
+        Quality.FAIR -> Color(0xFFF59E0B)
+        Quality.WEAK -> Color(0xFFDC2626)
+    }
+
+/** The map with the coverage squares in [geoJson], and the phone's position once [locate] allows it. */
+@Composable
+fun CoverageMap(geoJson: String?, locate: Boolean, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val view = remember { MapView(context).apply { onCreate(null) } }
+    var loaded by remember { mutableStateOf<Pair<MapLibreMap, Style>?>(null) }
+
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle, view) {
+        // A new observer is brought up to the current state, so the view gets every event it missed.
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> view.onStart()
+                Lifecycle.Event.ON_RESUME -> view.onResume()
+                Lifecycle.Event.ON_PAUSE -> view.onPause()
+                Lifecycle.Event.ON_STOP -> view.onStop()
+                Lifecycle.Event.ON_DESTROY -> view.onDestroy()
+                else -> Unit
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(view) {
+        view.getMapAsync { map ->
+            map.cameraPosition = CameraPosition.Builder().target(LatLng(-15.8, -47.9)).zoom(3.0).build()
+            map.setStyle(STYLE) { style ->
+                addCoverage(style)
+                loaded = map to style
+            }
+        }
+    }
+    LaunchedEffect(loaded, geoJson) {
+        val (_, style) = loaded ?: return@LaunchedEffect
+        if (geoJson != null) style.getSourceAs<GeoJsonSource>(COVERAGE)?.setGeoJson(geoJson)
+    }
+    LaunchedEffect(loaded, locate) {
+        val (map, style) = loaded ?: return@LaunchedEffect
+        if (locate) follow(context, map, style)
+    }
+    AndroidView(factory = { view }, modifier = modifier)
+}
+
+private fun addCoverage(style: Style) {
+    val color = Expression.match(
+        Expression.get("quality"),
+        Expression.color(Quality.WEAK.color.toArgb()),
+        *listOf(Quality.STRONG, Quality.FAIR)
+            .map { Expression.stop(it.name, Expression.color(it.color.toArgb())) }
+            .toTypedArray(),
+    )
+    style.addSource(GeoJsonSource(COVERAGE))
+    style.addLayer(
+        FillLayer("coverage-fill", COVERAGE)
+            .withProperties(PropertyFactory.fillColor(color), PropertyFactory.fillOpacity(0.55f)),
+    )
+    // The outline keeps its width on screen, so squares stay visible when zoomed out.
+    style.addLayer(
+        LineLayer("coverage-line", COVERAGE)
+            .withProperties(PropertyFactory.lineColor(color), PropertyFactory.lineWidth(2.5f)),
+    )
+}
+
+@SuppressLint("MissingPermission") // Called only once location is granted.
+private fun follow(context: Context, map: MapLibreMap, style: Style) {
+    map.locationComponent.apply {
+        activateLocationComponent(LocationComponentActivationOptions.builder(context, style).build())
+        isLocationComponentEnabled = true
+        setCameraMode(CameraMode.TRACKING, 750L, 14.0, null, null, null)
+    }
+}
