@@ -28,6 +28,8 @@ X
     adb shell mkdir -p $data/shared_prefs
     adb push prefs.xml $data/shared_prefs/settings.xml
     adb shell "chown -R \$(stat -c %u:%g $data) $data/shared_prefs && restorecon -R $data/shared_prefs"
+    # A dialog from before the setting above goes away with the launcher, which starts again by itself.
+    adb shell am force-stop com.google.android.apps.nexuslauncher
     adb shell am start -W -n $app/.MainActivity
     sleep 2
     adb exec-out screencap -p > smoke/splash.png
