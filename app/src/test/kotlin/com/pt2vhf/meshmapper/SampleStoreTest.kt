@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.pt2vhf.meshmapper.core.CoverageGrid
 import com.pt2vhf.meshmapper.core.Sample
 import com.pt2vhf.meshmapper.core.Signal
+import com.pt2vhf.meshmapper.core.stretchOf
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -49,5 +50,38 @@ class SampleStoreTest {
         assertEquals(2, grid.size)
         app.store.add(heard, queue = true)
         assertEquals(setOf(7L, 10L), app.store.queued(10).keys)
+    }
+
+    @Test
+    fun `an update from version 2 keeps the readings and starts counting the route`() {
+        val file = app.getDatabasePath("samples.db").apply { parentFile!!.mkdirs() }
+        SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
+            db.execSQL(
+                """CREATE TABLE sample (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    time INTEGER NOT NULL, lat REAL NOT NULL, lon REAL NOT NULL, acc REAL NOT NULL,
+                    rssi INTEGER, snr REAL, margin REAL, hops INTEGER, preset TEXT,
+                    queued INTEGER NOT NULL)""",
+            )
+            db.execSQL("CREATE INDEX sample_queued ON sample(id) WHERE queued = 1")
+            db.execSQL("INSERT INTO sample VALUES (7, 1800000000000, -15.79, -47.88, 8, -97, 5.25, 22.75, 2, 'LONG_FAST', 1)")
+            db.version = 2
+        }
+        assertEquals(mapOf(7L to heard), app.store.queued(10))
+        assertEquals(0, app.store.stats().stretches)
+        app.store.addPassed(stretchOf(heard.lat, heard.lon))
+        assertEquals(1, app.store.stats().heardStretches)
+    }
+
+    @Test
+    fun `the numbers tell where the route had a signal`() {
+        val near = heard.copy(lat = heard.lat + 0.0001, signal = heard.signal!!.copy(hops = 0))
+        val quiet = heard.copy(lat = -15.90, signal = null)
+        for (sample in listOf(heard, near, quiet)) app.store.add(sample, queue = false)
+        repeat(2) { app.store.addPassed(stretchOf(-15.95, -47.88)) }
+        val stats = app.store.stats()
+        assertEquals(listOf(2, 1, 1, 3, 1), stats.run { listOf(receptions, direct, repeated, stretches, heardStretches) })
+        assertEquals(listOf(heard.signal, near.signal), app.store.heardSince(heard.timeMillis).map { it.signal })
+        assertEquals(0, app.store.heardSince(heard.timeMillis + 1).size)
     }
 }

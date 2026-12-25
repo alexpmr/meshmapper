@@ -19,6 +19,7 @@ import androidx.core.location.LocationManagerCompat
 import androidx.core.location.LocationRequestCompat
 import com.pt2vhf.meshmapper.core.CONNECT_SETTLE_MS
 import com.pt2vhf.meshmapper.core.CUSTOM_PRESET
+import com.pt2vhf.meshmapper.core.Cell
 import com.pt2vhf.meshmapper.core.Fix
 import com.pt2vhf.meshmapper.core.LoraSettings
 import com.pt2vhf.meshmapper.core.Reading
@@ -28,6 +29,7 @@ import com.pt2vhf.meshmapper.core.presetSetIn
 import com.pt2vhf.meshmapper.core.readingOf
 import com.pt2vhf.meshmapper.core.receptionIn
 import com.pt2vhf.meshmapper.core.settings
+import com.pt2vhf.meshmapper.core.stretchOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -120,10 +122,16 @@ class RecorderService : Service() {
     private suspend fun record(radios: List<Radio>): Unit = coroutineScope {
         val fix = MutableStateFlow<Fix?>(null)
         launch {
+            var passing: Cell? = null
             fixes().collect { new ->
                 fix.value = new
                 _state.update { it.copy(hasFix = new.isPrecise) }
                 val lora = listening?.takeIf { SystemClock.elapsedRealtime() < it.until }?.lora
+                val stretch = stretchOf(new.lat, new.lon)
+                if (lora != null && new.isPrecise && stretch != passing) {
+                    passing = stretch
+                    withContext(Dispatchers.IO) { (application as MapperApp).store.addPassed(stretch) }
+                }
                 if (silence.onFix(new, lora != null)) {
                     store(Sample(new.timeMillis, new.lat, new.lon, new.accuracyM, lora?.preset, signal = null))
                 }

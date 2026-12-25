@@ -4,15 +4,19 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import com.pt2vhf.meshmapper.core.Cell
 import com.pt2vhf.meshmapper.core.CoverageGrid
+import com.pt2vhf.meshmapper.core.Heard
 import com.pt2vhf.meshmapper.core.Sample
 import com.pt2vhf.meshmapper.core.Signal
+import com.pt2vhf.meshmapper.core.Stats
+import com.pt2vhf.meshmapper.core.stretchOf
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /** Every reading, and which ones still have to reach the site. Calls block; keep them off the main thread. */
-class SampleStore(context: Context) : SQLiteOpenHelper(context, "samples.db", null, 2) {
+class SampleStore(context: Context) : SQLiteOpenHelper(context, "samples.db", null, 3) {
     private val _version = MutableStateFlow(0)
 
     /** Changes whenever the stored readings or the queue do. */
@@ -27,10 +31,16 @@ class SampleStore(context: Context) : SQLiteOpenHelper(context, "samples.db", nu
                 queued INTEGER NOT NULL)""",
         )
         db.execSQL("CREATE INDEX sample_queued ON sample(id) WHERE queued = 1")
+        createPassed(db)
     }
 
-    /** Version 1 had neither places where nothing was heard, nor hops, nor preset. */
+    /** The squares passed with the radio listening. They never leave the phone. */
+    private fun createPassed(db: SQLiteDatabase) =
+        db.execSQL("CREATE TABLE passed (row INTEGER NOT NULL, col INTEGER NOT NULL, PRIMARY KEY (row, col)) WITHOUT ROWID")
+
+    /** Version 2 did not have the squares passed. Version 1 had neither places where nothing was heard, nor hops, nor preset. */
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion == 2) return createPassed(db)
         db.execSQL("DROP INDEX sample_queued")
         db.execSQL("ALTER TABLE sample RENAME TO sample_1")
         onCreate(db)
@@ -54,8 +64,17 @@ class SampleStore(context: Context) : SQLiteOpenHelper(context, "samples.db", nu
             put("queued", if (queue) 1 else 0)
         }
         writableDatabase.insertOrThrow("sample", null, row)
+        writePassed(stretchOf(sample.lat, sample.lon))
         changed()
     }
+
+    fun addPassed(stretch: Cell) {
+        writePassed(stretch)
+        changed()
+    }
+
+    private fun writePassed(stretch: Cell) =
+        writableDatabase.execSQL("INSERT OR IGNORE INTO passed VALUES (?, ?)", arrayOf(stretch.row, stretch.col))
 
     /** The oldest [limit] readings still to send, by id. */
     fun queued(limit: Int): Map<Long, Sample> = readableDatabase.rawQuery(
@@ -101,6 +120,39 @@ class SampleStore(context: Context) : SQLiteOpenHelper(context, "samples.db", nu
             grid.add(c.getDouble(1), c.getDouble(2), if (c.isNull(3)) null else c.getFloat(3))
         }
         last
+    }
+
+    /** What was heard from [timeMillis] on, oldest first. */
+    fun heardSince(timeMillis: Long): List<Heard> = readableDatabase.rawQuery(
+        "SELECT time, rssi, snr, margin, hops FROM sample WHERE time >= ? AND rssi IS NOT NULL ORDER BY time",
+        arrayOf(timeMillis.toString()),
+    ).use { c ->
+        buildList {
+            while (c.moveToNext()) {
+                val hops = if (c.isNull(4)) null else c.getInt(4)
+                add(Heard(c.getLong(0), Signal(c.getInt(1), c.getFloat(2), c.getFloat(3), hops)))
+            }
+        }
+    }
+
+    fun stats(): Stats {
+        val grid = CoverageGrid()
+        val heard = HashSet<Cell>()
+        var receptions = 0
+        var direct = 0
+        var repeated = 0
+        readableDatabase.rawQuery("SELECT lat, lon, margin, hops FROM sample WHERE rssi IS NOT NULL", null).use { c ->
+            while (c.moveToNext()) {
+                receptions++
+                if (!c.isNull(3)) if (c.getInt(3) == 0) direct++ else repeated++
+                grid.add(c.getDouble(0), c.getDouble(1), c.getFloat(2))
+                heard += stretchOf(c.getDouble(0), c.getDouble(1))
+            }
+        }
+        val passed = readableDatabase.rawQuery("SELECT row, col FROM passed", null).use { c ->
+            buildList { while (c.moveToNext()) add(Cell(c.getLong(0), c.getLong(1))) }
+        }
+        return Stats(grid.coveredM2, receptions, direct, repeated, passed.size, passed.count { it in heard })
     }
 
     private fun changed() = synchronized(_version) { _version.value++ }

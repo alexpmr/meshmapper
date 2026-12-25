@@ -12,6 +12,10 @@ Ao abrir, e ao voltar para a tela depois de 12 horas, o app consulta `https://ww
 
 Depois do aceite, com o app na tela, o mapa também mostra as áreas do mapa público, atualizadas a cada minuto e sem contorno. As deste celular ficam por cima, com contorno. O app pede a `https://www.pt2vhf.com/meshmapper_data.php` só a região visível, arredondada para blocos de cerca de 5 km ou mais, sem medições nem o código da instalação. As cores usam o limite do LongFast, porque o mapa público não informa a configuração do rádio de cada área.
 
+## Meu sinal e Minhas estatísticas
+
+"Meu sinal" mostra a média dos últimos 15 minutos e o sinal de cada hora de hoje. "Minhas estatísticas" soma a área coberta, as recepções e quanto do trajeto teve sinal: o app guarda, só no celular, os quadrados de cerca de 550 m por onde passou com o rádio escutando, e conta os que tiveram alguma recepção.
+
 ## Botões sobre o mapa
 
 A engrenagem abre as Configurações. O botão de enquadrar mostra toda a área coberta, por este celular e pelo mapa público, e só aparece quando há cobertura; os lugares onde nada foi ouvido não contam. O de posição volta a acompanhar o celular.

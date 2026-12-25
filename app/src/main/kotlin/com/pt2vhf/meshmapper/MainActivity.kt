@@ -51,6 +51,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -168,6 +169,8 @@ class MainActivity : ComponentActivity() {
 /** What the person accepts before the first use, in this order. Google Play wants the location one on its own. */
 private enum class Notice { RADIO, LOCATION }
 
+private enum class Insight { SIGNAL, STATS }
+
 /** What to open once the permissions are granted. */
 private enum class Next { RADIOS, RECORD }
 
@@ -188,6 +191,7 @@ private fun MainScreen(app: MapperApp, covered: Boolean, setShare: (Boolean) -> 
     var checkedAt by rememberSaveable { mutableStateOf<Long?>(null) }
     var newer by rememberSaveable { mutableStateOf<String?>(null) }
     var configuring by rememberSaveable { mutableStateOf(false) }
+    var insight by rememberSaveable { mutableStateOf<Insight?>(null) }
     var denied by rememberSaveable { mutableStateOf(false) }
     var quitting by rememberSaveable { mutableStateOf(false) }
     var autoStarted by rememberSaveable { mutableStateOf(false) }
@@ -296,6 +300,10 @@ private fun MainScreen(app: MapperApp, covered: Boolean, setShare: (Boolean) -> 
 
                 else -> Button(onClick = { request(Next.RECORD) }) { Text(stringResource(R.string.start)) }
             }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { insight = Insight.SIGNAL }) { Text(stringResource(R.string.my_signal)) }
+                OutlinedButton(onClick = { insight = Insight.STATS }) { Text(stringResource(R.string.my_stats)) }
+            }
             Text(radio?.let { it.name ?: it.address }.orEmpty(), style = MaterialTheme.typography.bodySmall)
             Version()
             Text(stringResource(R.string.trademark), style = MaterialTheme.typography.labelSmall)
@@ -336,6 +344,11 @@ private fun MainScreen(app: MapperApp, covered: Boolean, setShare: (Boolean) -> 
             onDismiss = { notice = null },
         )
 
+        null -> Unit
+    }
+    when (insight) {
+        Insight.SIGNAL -> SignalDialog(app.store) { insight = null }
+        Insight.STATS -> StatsDialog(app.store) { insight = null }
         null -> Unit
     }
     if (configuring) {
@@ -570,7 +583,7 @@ private fun SettingsDialog(
 }
 
 @Composable
-private fun Section(@StringRes title: Int) = Text(
+fun Section(@StringRes title: Int) = Text(
     stringResource(title),
     color = MaterialTheme.colorScheme.primary,
     style = MaterialTheme.typography.titleSmall,

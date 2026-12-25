@@ -252,4 +252,15 @@ class CoreTest {
         assertEquals(Area(-16.0, -47.81, -15.845, -47.0), area + Area(-16.0, -47.5, -15.9, -47.0))
         assertNull(publicCoverageArea("""{"cells":0,"bounds":null}"""))
     }
+
+    @Test
+    fun `the signal of each hour and of the last minutes is an average`() {
+        val hour = 3_600_000L
+        val heard = listOf(0L to 4f, 1L to 8f, 2 * hour to 20f).map { (time, margin) -> Heard(time, Signal(-90, 0f, margin, null)) }
+        val hours = byHour(heard) { (it / hour).toInt() }
+        assertEquals(24, hours.size)
+        assertEquals(listOf(HourSignal(2, 6f), null, HourSignal(1, 20f), null), hours.take(4))
+        assertEquals(6f, recentMargin(heard, RECENT_MS))
+        assertNull(recentMargin(heard, hour))
+    }
 }

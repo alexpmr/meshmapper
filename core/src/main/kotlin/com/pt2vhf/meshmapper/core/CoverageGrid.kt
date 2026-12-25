@@ -8,6 +8,8 @@ import kotlin.math.floor
 enum class Quality { SILENT, WEAK, FAIR, STRONG }
 
 private const val CELL_LAT = 0.0005 // about 55 m
+private const val STRETCH_LAT = 0.005 // about 550 m
+private const val M_PER_DEGREE = 111_320.0
 private const val FAIR_MARGIN_DB = 5f
 private const val STRONG_MARGIN_DB = 12f
 
@@ -21,20 +23,33 @@ data class Area(val south: Double, val west: Double, val north: Double, val east
     )
 }
 
+/** A square of the ground, by its place in a grid of them. */
+data class Cell(val row: Long, val col: Long)
+
+/** The square of about 550 m with this place in it, for telling how much of a route had a signal. */
+fun stretchOf(lat: Double, lon: Double) = cellOf(lat, lon, STRETCH_LAT)
+
+private fun cellOf(lat: Double, lon: Double, size: Double): Cell {
+    val row = floor(lat / size).toLong()
+    // Taken from the row alone, so every square in a row lines up.
+    val lonStep = size / cos((row + 0.5) * size * PI / 180).coerceAtLeast(0.01)
+    return Cell(row, floor(lon / lonStep).toLong())
+}
+
 /** Keeps the clearest reading in each square of about 55 m, at the place where it was taken. Not thread-safe. */
 class CoverageGrid {
-    private data class Cell(val row: Long, val col: Long)
-
     private class Spot(val lat: Double, val lon: Double, val marginDb: Float?)
 
     private val best = HashMap<Cell, Spot>()
 
     val size get() = best.size
 
+    /** The ground of the squares where something was heard. */
+    val coveredM2 get() = best.values.count { it.marginDb != null } * (CELL_LAT * M_PER_DEGREE).let { it * it }
+
     /** [marginDb] is null for a place where nothing was heard, which gives way to any reading. */
     fun add(lat: Double, lon: Double, marginDb: Float?) {
-        val row = floor(lat / CELL_LAT).toLong()
-        val cell = Cell(row, floor(lon / lonStep(row)).toLong())
+        val cell = cellOf(lat, lon, CELL_LAT)
         val known = best[cell]
         if (known == null || (marginDb != null && marginDb > (known.marginDb ?: Float.NEGATIVE_INFINITY))) best[cell] = Spot(lat, lon, marginDb)
     }
@@ -59,10 +74,6 @@ class CoverageGrid {
             qualityOf(spot.marginDb), 1 / cos(spot.lat * PI / 180).coerceAtLeast(0.01), spot.lon, spot.lat,
         )
     }
-
-    // Taken from the row alone, so every square in a row lines up.
-    private fun lonStep(row: Long): Double =
-        CELL_LAT / cos((row + 0.5) * CELL_LAT * PI / 180).coerceAtLeast(0.01)
 }
 
 fun qualityOf(marginDb: Float?) = when {

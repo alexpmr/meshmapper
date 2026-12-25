@@ -1,4 +1,6 @@
 • O mapa agora mostra também as áreas cobertas pelos outros colaboradores.
+• “Meu sinal”: a recepção agora e o histórico do dia.
+• “Minhas estatísticas”: área coberta, recepções e trajeto com sinal.
 • Botão no mapa que enquadra toda a área coberta.
 • Botão que volta o mapa para a sua posição.
 • Aviso de versão nova mais confiável, com a situação também em Configurações.
