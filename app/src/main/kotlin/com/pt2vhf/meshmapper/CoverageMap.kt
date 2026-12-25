@@ -47,6 +47,7 @@ val Quality.color
         Quality.STRONG -> Color(0xFF15803D)
         Quality.FAIR -> Color(0xFFF59E0B)
         Quality.WEAK -> Color(0xFFDC2626)
+        Quality.SILENT -> Color(0xFF64748B)
     }
 
 /**
@@ -104,7 +105,7 @@ private fun addCoverage(style: Style) {
     val color = Expression.match(
         Expression.get("quality"),
         Expression.color(Quality.WEAK.color.toArgb()),
-        *listOf(Quality.STRONG, Quality.FAIR)
+        *listOf(Quality.STRONG, Quality.FAIR, Quality.SILENT)
             .map { Expression.stop(it.name, Expression.color(it.color.toArgb())) }
             .toTypedArray(),
     )

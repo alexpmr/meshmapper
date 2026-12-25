@@ -2,7 +2,11 @@
 
 App Android que mapeia a cobertura de redes Meshtastic® de forma passiva. O celular fica conectado por Bluetooth a um rádio Meshtastic, e cada pacote que o rádio ouve por LoRa vira um ponto no mapa, no lugar onde o celular estava. O app não envia nada para a rede.
 
-No primeiro uso, o app explica o que coleta e pede o aceite. Depois, a menos que você desligue o envio em Configurações, as medições vão para o mapa público em [pt2vhf.com/meshmapper](https://www.pt2vhf.com/meshmapper): local, hora, RSSI, SNR e um código aleatório da instalação. Mensagens e identificação dos rádios não são enviadas.
+No primeiro uso, o app explica o que coleta e pede o aceite. Depois, a menos que você desligue o envio em Configurações, as medições vão para o mapa público em [pt2vhf.com/meshmapper](https://www.pt2vhf.com/meshmapper): local, hora, RSSI, SNR, preset, saltos, lugares onde nada foi ouvido e um código aleatório da instalação. Mensagens e identificação dos rádios não são enviadas.
+
+## Versão nova
+
+Ao abrir, o app lê neste repositório a versão que está na `main` e avisa se houver uma mais nova no Google Play. A biblioteca de atualização do Google não é software livre e não combina com a GPL do SDK do Meshtastic. Mantenha `versionCode` e `versionName` em `app/build.gradle.kts`, no formato atual, e o repositório público.
 
 ## Rádios conhecidos
 
@@ -14,13 +18,15 @@ O app oficial não repassa os pacotes a outros apps, e um pacote lido por um app
 
 - Na primeira vez com cada rádio, com o app oficial desconectado, ele lê o número do nó e o preset LoRa e liga `security.debug_log_api_enabled`. O rádio reinicia uma vez.
 - Depois disso, nunca lê `fromradio` nem escreve em `toradio`, então os dois podem ficar conectados.
-- Ao mudar o preset LoRa do rádio, desligue a opção de log no rádio e comece de novo, para o app refazer a preparação.
+- Quando o preset LoRa muda com o app conectado, ele percebe pelo registro. Se mudar com o app fechado, escolha o rádio de novo em "Trocar rádio", com o app oficial desconectado.
 - Se o rádio recusar a opção ou passar 2 minutos sem mandar o registro (firmware compilado com `DEBUG_MUTE`, por exemplo), o app lê os pacotes direto e precisa do rádio só para ele.
 
 ## O que conta como cobertura
 
 - Pacotes ouvidos por LoRa nos últimos 30 segundos. Ficam de fora os que vieram por MQTT, os do próprio rádio e os 15 segundos logo após a conexão, quando o rádio entrega o que tinha guardado. Quando um pacote não é marcado, a tela mostra o motivo.
 - Também contam os pacotes que um vizinho repetiu por rádio, porque o rádio ouviu o vizinho. O que passou por MQTT em algum ponto do caminho fica de fora, mesmo repetido por rádio.
+- Cada leitura leva o preset LoRa do rádio, para o mapa não misturar redes que não se ouvem, e quantas vezes o pacote foi repetido, quando dá para saber.
+- "Nada ouvido" aparece onde o celular ficou 10 minutos, num raio de 75 m, com rádio conectado e GPS bom, sem o rádio receber nenhum pacote. Como os nós transmitem pouco, isso sugere falta de cobertura, mas não prova.
 - Posição de GPS com até 15 segundos e precisão de 50 m ou melhor.
 - Cada círculo fica centrado onde o pacote foi ouvido, um para cada trecho de cerca de 55 m. O tamanho dele não indica o alcance do rádio. A cor mostra a melhor folga do SNR sobre o mínimo que o rádio decodifica com o preset em uso: vermelho abaixo de 5 dB, amarelo de 5 a 12 dB, verde a partir de 12 dB.
 

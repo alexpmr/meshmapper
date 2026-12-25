@@ -4,6 +4,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.work.ListenableWorker.Result
 import androidx.work.testing.TestWorkerBuilder
 import com.pt2vhf.meshmapper.core.Sample
+import com.pt2vhf.meshmapper.core.Signal
 import com.sun.net.httpserver.HttpServer
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -47,7 +48,7 @@ class UploadQueueTest {
     fun tearDown() = server.stop(0)
 
     private fun add(count: Int, queue: Boolean = true) = repeat(count) {
-        app.store.add(Sample(1_800_000_000_000, -15.79, -47.88, 8f, -97, 5.25f, 22.75f), queue)
+        app.store.add(Sample(1_800_000_000_000, -15.79, -47.88, 8f, "LONG_FAST", Signal(-97, 5.25f, 22.75f, 0)), queue)
     }
 
     private fun upload(accepted: Boolean = true): Result {

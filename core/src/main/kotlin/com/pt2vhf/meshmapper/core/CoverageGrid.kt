@@ -5,27 +5,28 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.floor
 
-enum class Quality { WEAK, FAIR, STRONG }
+enum class Quality { SILENT, WEAK, FAIR, STRONG }
 
 private const val CELL_LAT = 0.0005 // about 55 m
 private const val FAIR_MARGIN_DB = 5f
 private const val STRONG_MARGIN_DB = 12f
 
-/** Keeps the clearest reading in each square of about 55 m, at the place where it was heard. Not thread-safe. */
+/** Keeps the clearest reading in each square of about 55 m, at the place where it was taken. Not thread-safe. */
 class CoverageGrid {
     private data class Cell(val row: Long, val col: Long)
 
-    private class Spot(val lat: Double, val lon: Double, val marginDb: Float)
+    private class Spot(val lat: Double, val lon: Double, val marginDb: Float?)
 
     private val best = HashMap<Cell, Spot>()
 
     val size get() = best.size
 
-    fun add(lat: Double, lon: Double, marginDb: Float) {
+    /** [marginDb] is null for a place where nothing was heard, which gives way to any reading. */
+    fun add(lat: Double, lon: Double, marginDb: Float?) {
         val row = floor(lat / CELL_LAT).toLong()
         val cell = Cell(row, floor(lon / lonStep(row)).toLong())
         val known = best[cell]
-        if (known == null || marginDb > known.marginDb) best[cell] = Spot(lat, lon, marginDb)
+        if (known == null || (marginDb != null && marginDb > (known.marginDb ?: Float.NEGATIVE_INFINITY))) best[cell] = Spot(lat, lon, marginDb)
     }
 
     /** GeoJSON points with a `quality`, and in `stretch` how much larger the map draws a metre there than at the equator. */
@@ -47,7 +48,8 @@ class CoverageGrid {
         CELL_LAT / cos((row + 0.5) * CELL_LAT * PI / 180).coerceAtLeast(0.01)
 }
 
-fun qualityOf(marginDb: Float) = when {
+fun qualityOf(marginDb: Float?) = when {
+    marginDb == null -> Quality.SILENT
     marginDb >= STRONG_MARGIN_DB -> Quality.STRONG
     marginDb >= FAIR_MARGIN_DB -> Quality.FAIR
     else -> Quality.WEAK

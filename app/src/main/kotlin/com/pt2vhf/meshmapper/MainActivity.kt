@@ -69,6 +69,7 @@ import androidx.lifecycle.withResumed
 import com.pt2vhf.meshmapper.core.CoverageGrid
 import com.pt2vhf.meshmapper.core.Quality
 import com.pt2vhf.meshmapper.core.Reading
+import com.pt2vhf.meshmapper.core.Release
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.catch
@@ -147,6 +148,8 @@ private fun MainScreen(app: MapperApp, setShare: (Boolean) -> Unit, quit: () -> 
     var next by rememberSaveable { mutableStateOf(Next.RADIOS) }
     var choosing by rememberSaveable { mutableStateOf(false) }
     var notice by rememberSaveable { mutableStateOf(if (app.settings.accepted.value) null else Notice.RADIO) }
+    var newer by remember { mutableStateOf<Release?>(null) }
+    var checked by rememberSaveable { mutableStateOf(false) }
     var configuring by rememberSaveable { mutableStateOf(false) }
     var denied by rememberSaveable { mutableStateOf(false) }
     var quitting by rememberSaveable { mutableStateOf(false) }
@@ -179,6 +182,11 @@ private fun MainScreen(app: MapperApp, setShare: (Boolean) -> Unit, quit: () -> 
         // Android lets a recording that uses the location start only while the app is on screen.
         lifecycle.withResumed { if (ready && !recorder.running) RecorderService.start(context) }
         autoStarted = true
+    }
+    LaunchedEffect(Unit) {
+        if (checked) return@LaunchedEffect
+        newer = newerRelease()
+        checked = true
     }
     BackHandler { quitting = true }
 
@@ -219,6 +227,8 @@ private fun MainScreen(app: MapperApp, setShare: (Boolean) -> Unit, quit: () -> 
         RadioDialog(
             onPick = {
                 app.settings.setRadio(it)
+                // Choosing a radio by hand reads its settings again, in case they changed while the app was closed.
+                app.settings.setLogSetup(it.address, null)
                 choosing = false
                 request(Next.RECORD)
             },
@@ -249,7 +259,30 @@ private fun MainScreen(app: MapperApp, setShare: (Boolean) -> Unit, quit: () -> 
 
         null -> Unit
     }
-    if (configuring) SettingsDialog(share, setShare, onDismiss = { configuring = false })
+    if (configuring) {
+        SettingsDialog(
+            share,
+            setShare,
+            onDismiss = { configuring = false },
+        )
+    }
+    newer?.takeIf { accepted }?.let { release ->
+        AlertDialog(
+            onDismissRequest = { newer = null },
+            title = { Text(stringResource(R.string.update_title)) },
+            text = {
+                val byHand = if (context.isFromPlay()) "" else stringResource(R.string.update_by_hand)
+                Text(stringResource(R.string.update_text, release.name, BuildConfig.VERSION_NAME) + byHand)
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    newer = null
+                    context.openPlay()
+                }) { Text(stringResource(R.string.update_open)) }
+            },
+            dismissButton = { TextButton(onClick = { newer = null }) { Text(stringResource(R.string.not_now)) } },
+        )
+    }
     if (quitting) {
         AlertDialog(
             onDismissRequest = { quitting = false },
@@ -290,7 +323,14 @@ private fun statusText(state: RecorderState) = stringResource(
 
 @Composable
 private fun lastText(last: Reading?) = when (last) {
-    is Reading.Placed -> stringResource(R.string.last_heard, last.sample.rssi, last.sample.snr)
+    is Reading.Placed -> last.sample.signal?.let { signal ->
+        val path = when (signal.hops) {
+            null -> ""
+            0 -> stringResource(R.string.path_direct)
+            else -> stringResource(R.string.path_repeated)
+        }
+        stringResource(R.string.last_heard, signal.rssi, signal.snr) + path
+    }.orEmpty()
     Reading.FromInternet -> stringResource(R.string.last_from_internet)
     Reading.Old -> stringResource(R.string.last_old)
     Reading.NoPosition -> stringResource(R.string.last_no_position)
@@ -317,6 +357,7 @@ private fun Legend() {
             Quality.STRONG to R.string.legend_strong,
             Quality.FAIR to R.string.legend_fair,
             Quality.WEAK to R.string.legend_weak,
+            Quality.SILENT to R.string.legend_silent,
         )) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(12.dp).background(quality.color))
@@ -344,13 +385,17 @@ private fun NoticeDialog(
 }
 
 @Composable
-private fun SettingsDialog(share: Boolean, setShare: (Boolean) -> Unit, onDismiss: () -> Unit) {
+private fun SettingsDialog(
+    share: Boolean,
+    setShare: (Boolean) -> Unit,
+    onDismiss: () -> Unit,
+) {
     val links = LocalUriHandler.current
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.settings)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
                     Modifier.fillMaxWidth().toggleable(share, role = Role.Switch, onValueChange = setShare).padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,

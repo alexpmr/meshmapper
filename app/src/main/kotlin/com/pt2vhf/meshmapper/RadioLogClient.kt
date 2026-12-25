@@ -8,7 +8,8 @@ import android.util.Log
 import com.juul.kable.Peripheral
 import com.juul.kable.State
 import com.juul.kable.toIdentifier
-import com.pt2vhf.meshmapper.core.spreadFactor
+import com.pt2vhf.meshmapper.core.LoraSettings
+import com.pt2vhf.meshmapper.core.settings
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -36,7 +37,7 @@ private val MAX_SILENCE = 2.minutes
 class SilentLogException : Exception()
 
 /** What the log alone does not say about a radio, read once while no other app was using it. */
-data class LogSetup(val ownNode: Int, val spreadFactor: Int)
+data class LogSetup(val ownNode: Int, val lora: LoraSettings)
 
 fun radioClient(address: String): RadioClient = RadioClient.Builder()
     .transport(BleTransport(address, BleResilience(bondFirst = true, autoConnectFallback = true)))
@@ -65,17 +66,17 @@ suspend fun setUpLog(address: String): LogSetup? {
                 return null
             }
         }
-        return LogSetup(config.myInfo.my_node_num, config.configs.firstNotNullOfOrNull { it.lora }.spreadFactor())
+        return LogSetup(config.myInfo.my_node_num, config.configs.firstNotNullOfOrNull { it.lora }.settings())
     } finally {
         withContext(NonCancellable) { client.disconnect() }
     }
 }
 
 /**
- * Gives [onLine] each line of the radio's log until cancelled, reconnecting as needed. It only subscribes to
+ * Gives [onLine] each line of the radio's log until cancelled, or null for one that arrived cut, reconnecting as needed. It only subscribes to
  * notifications: reading or writing the packet characteristics would take messages away from the official app.
  */
-suspend fun followLog(address: String, onPhase: (Phase) -> Unit, onLine: suspend (String) -> Unit) {
+suspend fun followLog(address: String, onPhase: (Phase) -> Unit, onLine: suspend (String?) -> Unit) {
     var waiting = false
     // After the first try, Android waits for the radio to come back into range.
     val peripheral = Peripheral(address.toIdentifier()) { autoConnectIf { waiting } }
@@ -103,7 +104,7 @@ suspend fun followLog(address: String, onPhase: (Phase) -> Unit, onLine: suspend
 }
 
 /** Returns once the connection drops. */
-private suspend fun Peripheral.listen(onLine: suspend (String) -> Unit) = coroutineScope {
+private suspend fun Peripheral.listen(onLine: suspend (String?) -> Unit) = coroutineScope {
     val records = launch {
         var heard = false
         val silence = launch {
@@ -119,7 +120,7 @@ private suspend fun Peripheral.listen(onLine: suspend (String) -> Unit) = corout
             } catch (_: IOException) {
                 null
             }
-            record?.let { onLine(it.message) }
+            onLine(record?.message)
         }
     }
     state.first { it is State.Disconnected }

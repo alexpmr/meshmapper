@@ -21,7 +21,18 @@ private class Batch(
 )
 
 @Serializable
-private class Item(val t: Long, val lat: Double, val lon: Double, val acc: Double, val rssi: Int, val snr: Double)
+private class Item(
+    val t: Long,
+    val lat: Double,
+    val lon: Double,
+    val acc: Double,
+    // What is null stays out of the JSON.
+    val rssi: Int? = null,
+    val snr: Double? = null,
+    val preset: String? = null,
+    val hops: Int? = null,
+    val silent: Boolean? = null,
+)
 
 fun uploadBody(installId: String, appVersion: String, samples: List<Sample>): String = Json.encodeToString(
     Batch(
@@ -34,8 +45,11 @@ fun uploadBody(installId: String, appVersion: String, samples: List<Sample>): St
                 lat = it.lat.rounded(1e5),
                 lon = it.lon.rounded(1e5),
                 acc = it.accuracyM.toDouble().rounded(10.0),
-                rssi = it.rssi,
-                snr = it.snr.toDouble().rounded(100.0),
+                rssi = it.signal?.rssi,
+                snr = it.signal?.snr?.toDouble()?.rounded(100.0),
+                preset = it.preset,
+                hops = it.signal?.hops,
+                silent = if (it.signal == null) true else null,
             )
         },
     ),

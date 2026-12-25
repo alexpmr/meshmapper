@@ -7,16 +7,25 @@ data class Fix(val lat: Double, val lon: Double, val accuracyM: Float, val timeM
     val isPrecise get() = accuracyM <= MAX_FIX_ACCURACY_M
 }
 
-/** One packet heard over LoRa, placed where the phone was at that moment. */
+/** What the radio picked up at one place. */
 data class Sample(
     val timeMillis: Long,
     val lat: Double,
     val lon: Double,
     val accuracyM: Float,
+    /** The radio's modem preset by its protobuf name, [CUSTOM_PRESET], or null when unknown. */
+    val preset: String?,
+    /** The packet heard; null when the phone stayed there for a while and the radio heard nothing. */
+    val signal: Signal?,
+)
+
+data class Signal(
     val rssi: Int,
     val snr: Float,
     /** SNR above the weakest signal the radio's LoRa settings can decode, in dB. */
     val marginDb: Float,
+    /** How many times the packet was repeated before it was heard: 0 is straight from its sender, null unknown. */
+    val hops: Int?,
 )
 
 // The radio queues packets while no phone is connected; an old one was heard somewhere else.
@@ -48,7 +57,7 @@ sealed interface Reading {
 }
 
 /** Where to put [packet] on the map, which takes a live LoRa reception and a good fix. */
-fun readingOf(packet: MeshPacket, ownNode: Int, spreadFactor: Int, fix: Fix?, nowMillis: Long): Reading {
+fun readingOf(packet: MeshPacket, ownNode: Int, lora: LoraSettings, fix: Fix?, nowMillis: Long): Reading {
     val rssi = packet.rx_rssi ?: 0
     if (packet.from == ownNode) return Reading.NotHeard
     if (packet.via_mqtt || packet.transport_mechanism == MeshPacket.TransportMechanism.TRANSPORT_MQTT) return Reading.FromInternet
@@ -68,11 +77,19 @@ fun readingOf(packet: MeshPacket, ownNode: Int, spreadFactor: Int, fix: Fix?, no
             lat = fix.lat,
             lon = fix.lon,
             accuracyM = fix.accuracyM,
-            rssi = rssi,
-            snr = packet.rx_snr,
-            marginDb = packet.rx_snr - snrLimit(spreadFactor),
+            preset = lora.preset,
+            signal = Signal(rssi, packet.rx_snr, packet.rx_snr - snrLimit(lora.spreadFactor), packet.hops()),
         ),
     )
+}
+
+private fun MeshPacket.hops(): Int? {
+    // Firmware older than 2.3 sends no hop_start.
+    if (hop_start == 0 || hop_limit > hop_start) return null
+    if (hop_limit < hop_start) return hop_start - hop_limit
+    // relay_node has the last byte of whoever transmitted, with 0 written as 0xff; older radios do not fill it in.
+    val sender = (from and 0xff).let { if (it == 0) 0xff else it }
+    return if (relay_node == 0 || relay_node == sender) 0 else 1
 }
 
 private fun MeshPacket.cameOverLora() = when (transport_mechanism) {

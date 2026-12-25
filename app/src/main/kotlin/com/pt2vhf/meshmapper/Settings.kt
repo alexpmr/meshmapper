@@ -2,6 +2,7 @@ package com.pt2vhf.meshmapper
 
 import android.content.Context
 import androidx.core.content.edit
+import com.pt2vhf.meshmapper.core.LoraSettings
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -54,16 +55,22 @@ class Settings(context: Context) {
 
     /** Null when the radio at [address] has not been set up to send its log. */
     fun logSetup(address: String): LogSetup? =
-        if (!prefs.contains("log_node_$address")) null
-        else LogSetup(prefs.getInt("log_node_$address", 0), prefs.getInt("log_sf_$address", 0))
+        // Versions before 0.5.0 did not keep the preset, so they have to read it once more.
+        if (!prefs.contains("log_preset_$address")) null
+        else LogSetup(
+            prefs.getInt("log_node_$address", 0),
+            LoraSettings(prefs.getInt("log_sf_$address", 0), prefs.getString("log_preset_$address", null)),
+        )
 
     fun setLogSetup(address: String, setup: LogSetup?) = prefs.edit {
         if (setup == null) {
             remove("log_node_$address")
             remove("log_sf_$address")
+            remove("log_preset_$address")
         } else {
             putInt("log_node_$address", setup.ownNode)
-            putInt("log_sf_$address", setup.spreadFactor)
+            putInt("log_sf_$address", setup.lora.spreadFactor)
+            putString("log_preset_$address", setup.lora.preset)
         }
     }
 

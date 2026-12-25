@@ -1,6 +1,7 @@
 package com.pt2vhf.meshmapper
 
 import androidx.test.core.app.ApplicationProvider
+import com.pt2vhf.meshmapper.core.LoraSettings
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -42,10 +43,10 @@ class SettingsTest {
 
     @Test
     fun `each radio keeps its own log setup`() {
-        settings.setLogSetup(car.address, LogSetup(1, 9))
-        settings.setLogSetup(home.address, LogSetup(2, 11))
+        settings.setLogSetup(car.address, LogSetup(1, LoraSettings(9, "MEDIUM_FAST")))
+        settings.setLogSetup(home.address, LogSetup(2, LoraSettings(11, "LONG_FAST")))
         settings.setLogSetup(home.address, null)
-        assertEquals(LogSetup(1, 9), settings.logSetup(car.address))
+        assertEquals(LogSetup(1, LoraSettings(9, "MEDIUM_FAST")), settings.logSetup(car.address))
         assertNull(settings.logSetup(home.address))
     }
 }

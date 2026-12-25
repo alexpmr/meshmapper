@@ -18,11 +18,16 @@ import androidx.core.location.LocationListenerCompat
 import androidx.core.location.LocationManagerCompat
 import androidx.core.location.LocationRequestCompat
 import com.pt2vhf.meshmapper.core.CONNECT_SETTLE_MS
+import com.pt2vhf.meshmapper.core.CUSTOM_PRESET
 import com.pt2vhf.meshmapper.core.Fix
+import com.pt2vhf.meshmapper.core.LoraSettings
 import com.pt2vhf.meshmapper.core.Reading
+import com.pt2vhf.meshmapper.core.Sample
+import com.pt2vhf.meshmapper.core.SilenceWatch
+import com.pt2vhf.meshmapper.core.presetSetIn
 import com.pt2vhf.meshmapper.core.readingOf
 import com.pt2vhf.meshmapper.core.receptionIn
-import com.pt2vhf.meshmapper.core.spreadFactor
+import com.pt2vhf.meshmapper.core.settings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -63,6 +68,13 @@ data class RecorderState(
 class RecorderService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var job: Job? = null
+    private val silence = SilenceWatch()
+
+    /** The LoRa settings in use while the radio is known to be listening, for judging a silence; null otherwise. */
+    @Volatile
+    private var listening: Listening? = null
+
+    private class Listening(val lora: LoraSettings, val until: Long)
 
     override fun onBind(intent: Intent?) = null
 
@@ -107,6 +119,10 @@ class RecorderService : Service() {
             fixes().collect { new ->
                 fix.value = new
                 _state.update { it.copy(hasFix = new.isPrecise) }
+                val lora = listening?.takeIf { SystemClock.elapsedRealtime() < it.until }?.lora
+                if (silence.onFix(new, lora != null)) {
+                    store(Sample(new.timeMillis, new.lat, new.lon, new.accuracyM, lora?.preset, signal = null))
+                }
             }
         }
         val settings = (application as MapperApp).settings
@@ -149,8 +165,21 @@ class RecorderService : Service() {
         }
         if (setup != null) {
             try {
-                followLog(address, onPhase) { line ->
-                    receptionIn(line, System.currentTimeMillis())?.let { keep(it, setup.ownNode, setup.spreadFactor, fix.value) }
+                var current: LogSetup = setup
+                val onLogPhase = { phase: Phase ->
+                    if (phase != Phase.CONNECTED) listening = null
+                    onPhase(phase)
+                }
+                followLog(address, onLogPhase) { line ->
+                    // Lines keep coming while the radio works, whether or not it hears anyone.
+                    listening = Listening(current.lora, SystemClock.elapsedRealtime() + MAX_LOG_GAP_MS)
+                    // A cut line may have been a reception.
+                    if (line == null) return@followLog silence.onReception()
+                    presetSetIn(line)?.takeIf { current.lora.preset != CUSTOM_PRESET && it != current.lora }?.let {
+                        current = current.copy(lora = it)
+                        settings.setLogSetup(address, current)
+                    }
+                    receptionIn(line, System.currentTimeMillis())?.let { keep(it, current.ownNode, current.lora, fix.value) }
                 }
             } catch (e: SilentLogException) {
                 Log.i("Recorder", "The radio sends no log", e)
@@ -187,6 +216,14 @@ class RecorderService : Service() {
                 phaseOf(connection)?.let(onPhase)
             }
         }
+        launch {
+            while (true) {
+                delay(1_000)
+                val lora = client.configBundle.value?.configs?.firstNotNullOfOrNull { it.lora }
+                val settled = connectedAt.value?.let { SystemClock.elapsedRealtime() - it >= CONNECT_SETTLE_MS } == true
+                listening = if (settled) Listening(lora.settings(), SystemClock.elapsedRealtime() + 5_000) else null
+            }
+        }
         // The raw stream also carries packets on channels the radio cannot decrypt, and those are coverage too.
         launch { client.fromRadio.collect { keep(it, client, connectedAt.value, fix.value) } }
         try {
@@ -201,15 +238,19 @@ class RecorderService : Service() {
         val packet = message.packet ?: return
         val config = client.configBundle.value ?: return
         if (connectedAt == null || SystemClock.elapsedRealtime() - connectedAt < CONNECT_SETTLE_MS) return
-        val spreadFactor = config.configs.firstNotNullOfOrNull { it.lora }.spreadFactor()
-        keep(packet, config.myInfo.my_node_num, spreadFactor, fix)
+        val lora = config.configs.firstNotNullOfOrNull { it.lora }.settings()
+        keep(packet, config.myInfo.my_node_num, lora, fix)
     }
 
-    private suspend fun keep(packet: MeshPacket, ownNode: Int, spreadFactor: Int, fix: Fix?) {
-        val reading = readingOf(packet, ownNode, spreadFactor, fix, System.currentTimeMillis())
+    private suspend fun keep(packet: MeshPacket, ownNode: Int, lora: LoraSettings, fix: Fix?) {
+        if ((packet.rx_rssi ?: 0) != 0) silence.onReception()
+        val reading = readingOf(packet, ownNode, lora, fix, System.currentTimeMillis())
         if (reading == Reading.NotHeard) return
         _state.update { it.copy(last = reading) }
-        val sample = (reading as? Reading.Placed)?.sample ?: return
+        if (reading is Reading.Placed) store(reading.sample)
+    }
+
+    private suspend fun store(sample: Sample) {
         val app = application as MapperApp
         val share = app.settings.share.value
         withContext(Dispatchers.IO) { app.store.add(sample, queue = share) }
@@ -258,12 +299,13 @@ class RecorderService : Service() {
 
     companion object {
         private const val CHANNEL = "recording"
+        private const val MAX_LOG_GAP_MS = 120_000L
         private const val ACTION_STOP = "stop"
 
         private val _state = MutableStateFlow(RecorderState())
         val state: StateFlow<RecorderState> = _state.asStateFlow()
 
-        private fun intent(context: Context) = Intent(context, RecorderService::class.java)
+        fun intent(context: Context) = Intent(context, RecorderService::class.java)
 
         fun start(context: Context) = ContextCompat.startForegroundService(context, intent(context))
 
