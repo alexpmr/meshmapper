@@ -65,6 +65,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.withResumed
 import com.pt2vhf.meshmapper.core.CoverageGrid
 import com.pt2vhf.meshmapper.core.Quality
+import com.pt2vhf.meshmapper.core.Reading
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.catch
@@ -181,7 +182,7 @@ private fun MainScreen(app: MapperApp, setShare: (Boolean) -> Unit, quit: () -> 
             Legend()
             Text(statusText(recorder), style = MaterialTheme.typography.titleMedium)
             Text(stringResource(R.string.counts, coverage.counts.total, coverage.counts.queued))
-            recorder.last?.let { Text(stringResource(R.string.last_heard, it.rssi, it.snr)) }
+            if (recorder.phase == Phase.CONNECTED || recorder.last != null) Text(lastText(recorder.last))
             Row(
                 Modifier.fillMaxWidth().toggleable(share == true, role = Role.Switch) { on ->
                     // Turning it on goes through the explanation of what is sent.
@@ -302,6 +303,16 @@ private fun statusText(state: RecorderState) = stringResource(
         Phase.CONNECTED -> if (state.hasFix) R.string.status_listening else R.string.status_waiting_gps
     },
 )
+
+@Composable
+private fun lastText(last: Reading?) = when (last) {
+    is Reading.Placed -> stringResource(R.string.last_heard, last.sample.rssi, last.sample.snr)
+    Reading.FromInternet -> stringResource(R.string.last_from_internet)
+    Reading.Old -> stringResource(R.string.last_old)
+    Reading.NoPosition -> stringResource(R.string.last_no_position)
+    Reading.VaguePosition -> stringResource(R.string.last_vague_position)
+    Reading.NotHeard, null -> stringResource(R.string.none_heard)
+}
 
 @Composable
 private fun Legend() {

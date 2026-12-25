@@ -24,11 +24,16 @@
     <string name="status_searching">Procurando os rádios que você já usou…</string>
     <string name="status_connecting">Conectando ao rádio…</string>
     <string name="status_reconnecting">Rádio fora de alcance. Tentando reconectar…</string>
-    <string name="status_waiting_gps">Conectado. Aguardando sinal de GPS…</string>
+    <string name="status_waiting_gps">Conectado. Aguardando GPS com boa precisão…</string>
     <string name="status_listening">Escutando a rede</string>
     <string name="status_failed">Não foi possível conectar ao rádio</string>
 
-    <string name="counts">%1$d pacotes ouvidos · %2$d na fila de envio</string>
+    <string name="counts">%1$d pacotes no mapa · %2$d na fila de envio</string>
+    <string name="none_heard">Nenhum pacote de outro rádio ainda. O ponto aparece quando alguém da rede transmite, o que pode levar vários minutos.</string>
+    <string name="last_from_internet">O último pacote veio pela internet (MQTT), por isso não foi marcado.</string>
+    <string name="last_old">O último pacote era antigo, ou a hora do rádio está errada, por isso não foi marcado.</string>
+    <string name="last_no_position">Pacote ouvido, mas sem posição de GPS. Vá para um lugar aberto.</string>
+    <string name="last_vague_position">Pacote ouvido, mas o GPS está com precisão pior que 50 m. Vá para um lugar aberto.</string>
     <string name="last_heard">Último: RSSI %1$d dBm, SNR %2$.1f dB</string>
 
     <string name="share">Enviar para o mapa público</string>

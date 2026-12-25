@@ -20,9 +20,9 @@ import androidx.core.location.LocationManagerCompat
 import androidx.core.location.LocationRequestCompat
 import com.pt2vhf.meshmapper.core.CONNECT_SETTLE_MS
 import com.pt2vhf.meshmapper.core.Fix
-import com.pt2vhf.meshmapper.core.Sample
+import com.pt2vhf.meshmapper.core.Reading
+import com.pt2vhf.meshmapper.core.readingOf
 import com.pt2vhf.meshmapper.core.receptionIn
-import com.pt2vhf.meshmapper.core.sampleOf
 import com.pt2vhf.meshmapper.core.spreadFactor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -55,7 +55,8 @@ class RecorderProblem(@param:StringRes val text: Int) : Exception()
 data class RecorderState(
     val phase: Phase = Phase.IDLE,
     val hasFix: Boolean = false,
-    val last: Sample? = null,
+    /** The latest packet from another radio since the recording began; null when none has come. */
+    val last: Reading? = null,
     @param:StringRes val problem: Int? = null,
 ) {
     val running get() = phase != Phase.IDLE && phase != Phase.FAILED
@@ -108,7 +109,7 @@ class RecorderService : Service() {
         launch {
             fixes().collect { new ->
                 fix.value = new
-                _state.update { it.copy(hasFix = true) }
+                _state.update { it.copy(hasFix = new.isPrecise) }
             }
         }
         val settings = (application as MapperApp).settings
@@ -194,12 +195,14 @@ class RecorderService : Service() {
     }
 
     private suspend fun keep(packet: MeshPacket, ownNode: Int, spreadFactor: Int, fix: Fix?) {
-        val sample = sampleOf(packet, ownNode, spreadFactor, fix, System.currentTimeMillis()) ?: return
+        val reading = readingOf(packet, ownNode, spreadFactor, fix, System.currentTimeMillis())
+        if (reading == Reading.NotHeard) return
+        _state.update { it.copy(last = reading) }
+        val sample = (reading as? Reading.Placed)?.sample ?: return
         val app = application as MapperApp
         val share = app.settings.share.value == true
         withContext(Dispatchers.IO) { app.store.add(sample, queue = share) }
         if (share) UploadWorker.schedule(app)
-        _state.update { it.copy(last = sample) }
     }
 
     @SuppressLint("MissingPermission") // The activity starts the service only once location is granted.

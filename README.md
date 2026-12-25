@@ -21,7 +21,7 @@ Sem a opção, o app lê os pacotes direto e precisa do rádio só para ele.
 
 ## O que conta como cobertura
 
-- Pacotes ouvidos por LoRa nos últimos 30 segundos. Ficam de fora os que vieram por MQTT, os do próprio rádio e os 15 segundos logo após a conexão, quando o rádio entrega o que tinha guardado.
+- Pacotes ouvidos por LoRa nos últimos 30 segundos. Ficam de fora os que vieram por MQTT, os do próprio rádio e os 15 segundos logo após a conexão, quando o rádio entrega o que tinha guardado. Quando um pacote não é marcado, a tela mostra o motivo.
 - Posição de GPS com até 15 segundos e precisão de 50 m ou melhor.
 - A cor de cada quadrado (cerca de 55 m) mostra a melhor folga do SNR sobre o mínimo que o rádio decodifica com o preset em uso: vermelho abaixo de 5 dB, amarelo de 5 a 12 dB, verde a partir de 12 dB.
 

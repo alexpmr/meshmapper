@@ -24,7 +24,8 @@ class CoreTest {
         change()
     }.build()
 
-    private fun sample(packet: MeshPacket, fix: Fix? = FIX) = sampleOf(packet, OWN, 11, fix, NOW)
+    private fun reading(packet: MeshPacket, fix: Fix? = FIX) = readingOf(packet, OWN, 11, fix, NOW)
+    private fun sample(packet: MeshPacket) = (reading(packet) as? Reading.Placed)?.sample
 
     @Test
     fun `a live packet becomes a sample at the phone's position`() {
@@ -33,27 +34,27 @@ class CoreTest {
 
     @Test
     fun `packets that say nothing about coverage here are left out`() {
-        assertNull("own node", sample(packet { from = OWN }))
-        assertNull("mqtt flag", sample(packet { via_mqtt = true }))
-        assertNull("mqtt path", sample(packet { transport_mechanism = TransportMechanism.TRANSPORT_MQTT }))
-        assertNull("no rssi", sample(packet { rx_rssi = null }))
-        assertNull("rssi 0", sample(packet { rx_rssi = 0 }))
-        assertNull("no time", sample(packet { rx_time = null }))
-        assertNull("queued", sample(packet { rx_time = (NOW_S - 31).toInt() }))
-        assertNull("clock far ahead", sample(packet { rx_time = (NOW_S + 6).toInt() }))
+        assertEquals(Reading.NotHeard, reading(packet { from = OWN }))
+        assertEquals(Reading.FromInternet, reading(packet { via_mqtt = true }))
+        assertEquals(Reading.FromInternet, reading(packet { transport_mechanism = TransportMechanism.TRANSPORT_MQTT }))
+        assertEquals(Reading.NotHeard, reading(packet { rx_rssi = null }))
+        assertEquals(Reading.NotHeard, reading(packet { rx_rssi = 0 }))
+        assertEquals(Reading.Old, reading(packet { rx_time = (NOW_S - 31).toInt() }))
+        assertEquals(Reading.Old, reading(packet { rx_time = (NOW_S + 6).toInt() }))
     }
 
     @Test
-    fun `old firmware and a slightly fast radio clock still count`() {
+    fun `old firmware and a radio whose clock is unset or slightly fast still count`() {
+        assertNotNull(sample(packet { rx_time = null }))
         assertNotNull(sample(packet { transport_mechanism = TransportMechanism.TRANSPORT_INTERNAL }))
         assertNotNull(sample(packet { rx_time = (NOW_S + 5).toInt() }))
     }
 
     @Test
     fun `a missing, old or vague fix gives no sample`() {
-        assertNull(sample(packet(), null))
-        assertNull(sample(packet(), FIX.copy(timeMillis = NOW - 15_001)))
-        assertNull(sample(packet(), FIX.copy(accuracyM = 51f)))
+        assertEquals(Reading.NoPosition, reading(packet(), null))
+        assertEquals(Reading.NoPosition, reading(packet(), FIX.copy(timeMillis = NOW - 15_001)))
+        assertEquals(Reading.VaguePosition, reading(packet(), FIX.copy(accuracyM = 51f)))
     }
 
     @Test
