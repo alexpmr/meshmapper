@@ -4,7 +4,9 @@ set -eu
 app=com.pt2vhf.meshmapper
 mkdir -p smoke
 trap 'adb logcat -d > smoke/logcat.txt' EXIT
-adb install app-debug.apk
+adb root
+adb wait-for-device
+adb install app.apk
 for p in ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION BLUETOOTH_SCAN BLUETOOTH_CONNECT POST_NOTIFICATIONS; do
     adb shell pm grant $app android.permission.$p
 done
@@ -16,8 +18,11 @@ open_with() {
 <?xml version='1.0' encoding='utf-8' standalone='yes' ?>
 <map><string name="radio">AA:BB:CC:DD:EE:FF</string><string name="radio_name">Teste</string><boolean name="share" value="false" />$1</map>
 X
-    adb push prefs.xml /data/local/tmp/settings.xml
-    adb shell "run-as $app sh -c 'mkdir -p shared_prefs && cat /data/local/tmp/settings.xml > shared_prefs/settings.xml'"
+    # A release build does not allow run-as, so root writes the file and hands it to the app.
+    data=/data/data/$app
+    adb shell mkdir -p $data/shared_prefs
+    adb push prefs.xml $data/shared_prefs/settings.xml
+    adb shell "chown -R \$(stat -c %u:%g $data) $data/shared_prefs && restorecon -R $data/shared_prefs"
     adb shell am start -W -n $app/.MainActivity
     sleep 25
 }

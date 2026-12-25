@@ -28,6 +28,8 @@ JDK 17 ou mais novo e Android SDK:
     ./gradlew :app:assembleDebug
     ./gradlew :core:test :app:testDebugUnitTest
 
+Para instalar sem o Google Play, `./gradlew :app:assembleRelease -PsplitApks` gera um APK pequeno para cada tipo de processador.
+
 - `core`: regras de cobertura, grade do mapa e formato de envio, sem Android.
 - `app`: conexão com o rádio, GPS, banco local, envio e tela.
 

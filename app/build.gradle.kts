@@ -30,11 +30,26 @@ android {
         }
     }
     buildTypes {
-        release { signingConfig = signingConfigs.findByName("release") }
+        release {
+            optimization { enable = true }
+            signingConfig = signingConfigs.findByName("release")
+        }
     }
     buildFeatures {
         buildConfig = true
         compose = true
+    }
+    // For APKs installed by hand: one per processor type, with MapLibre's large native library compressed.
+    // Google Play does both by itself from the bundle.
+    if (providers.gradleProperty("splitApks").isPresent) {
+        splits {
+            abi {
+                isEnable = true
+                reset()
+                include("arm64-v8a", "armeabi-v7a", "x86_64")
+            }
+        }
+        packaging { jniLibs { useLegacyPackaging = true } }
     }
     testOptions { unitTests.isIncludeAndroidResources = true }
     compileOptions {
