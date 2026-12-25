@@ -51,12 +51,6 @@ jobs:
           arch: x86_64
           profile: pixel_7
           script: sh .github/smoke.sh
-      - name: Show the screens (temporary)
-        if: always()
-        run: |
-          for n in splash map framed followed settings; do
-            if [ -f smoke/$n.png ]; then echo "IMG $n"; base64 -w 4000 smoke/$n.png; echo "END $n"; fi
-          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
