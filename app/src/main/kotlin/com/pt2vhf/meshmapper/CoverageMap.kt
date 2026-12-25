@@ -33,7 +33,6 @@ import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.location.LocationComponentActivationOptions
 import org.maplibre.android.location.engine.LocationEngineDefault
 import org.maplibre.android.location.modes.CameraMode
-import org.maplibre.android.location.modes.RenderMode
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
@@ -139,7 +138,6 @@ class MapCamera {
     fun follow() {
         val location = map?.locationComponent?.takeIf { it.isLocationComponentActivated } ?: return
         picked = null
-        location.renderMode = if (headingUp) RenderMode.GPS else RenderMode.NORMAL
         val mode = if (headingUp) CameraMode.TRACKING_GPS else CameraMode.TRACKING_GPS_NORTH
         location.setCameraMode(mode, 750L, FOLLOW_ZOOM, null, null, null)
     }
